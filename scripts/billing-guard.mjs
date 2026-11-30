@@ -1,11 +1,16 @@
-// Build check: no page on app.booknstyle.com except /pro/ itself may lead to
-// the /pro/ billing page.
+// Build check: no page on app.booknstyle.com may lead to a billing page
+// except that billing page itself. Two billing pages (TARGETS below):
+//   /pro/        the Pro plan
+//   /shop-plan/  the Shop plan (Shops plan L.5, migration 125): protected the
+//                same way, including from the shop pages at /book/<shop>,
+//                which the Android app opens too.
 //
 // WHY: the Android app opens this site's pages (booking links, the invite
-// page), and Google Play doesn't let the app lead a pro to a purchase. Only
-// emails BookNStyle sends on its own may link to /pro/. generate.mjs runs
-// this on the finished _site folder and fails the build (nothing is
-// published) if any other file links there.
+// page), and Google Play doesn't let the app lead anyone to a purchase. Only
+// emails BookNStyle sends on its own may link to a billing page. generate.mjs
+// runs this on the finished _site folder and fails the build (nothing is
+// published) if any other file links there. /pro/ may not link to /shop-plan/,
+// nor the other way round.
 //
 // WHY so thorough: a plain "/pro/" search misses relative links ("pro/",
 // "../pro/"), unquoted attributes, form actions, meta refreshes,
@@ -30,7 +35,12 @@ import path from 'node:path';
 
 const HOST = 'app.booknstyle.com';
 const SITE_ROOT = `https://${HOST}/`;
-const ABSOLUTE = /app\.booknstyle\.com\/+pro(?![a-z0-9_-])/i;
+// The billing pages, by their folder. Each may link to itself and nothing
+// else may link to it.
+export const TARGETS = ['pro', 'shop-plan'];
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ABSOLUTE = Object.fromEntries(TARGETS.map((t) => [t, new RegExp(`app\\.booknstyle\\.com\\/+${escapeRe(t)}(?![a-z0-9_-])`, 'i')]));
+const PATH = Object.fromEntries(TARGETS.map((t) => [t, new RegExp(`^\\/${escapeRe(t)}(?:\\/|$)`, 'i')]));
 
 // Attributes whose value is a URL the browser may open or send to. Any
 // attribute ending in "href" counts too (data-href, xlink:href).
@@ -82,35 +92,36 @@ export function unmask(s) {
   return v.replace(/[\t\n\r]/g, '').replace(/\\/g, '/').trim();
 }
 
-// True if opening `raw` from any page on this site could land on /pro.
+// True if opening `raw` from any page on this site could land on a billing
+// page (any of `targets`, all of them by default).
 // `bare`: a lone "pro" counts (link attributes) or not (strings in code,
 // where 'pro' is usually an element id, e.g. show('pro') in index.html).
-export function leadsToBilling(raw, bare) {
+export function leadsToBilling(raw, bare, targets = TARGETS) {
   const v = unmask(raw);
   if (!v) return false;
-  if (ABSOLUTE.test(v)) return true;
+  if (targets.some((t) => ABSOLUTE[t].test(v))) return true;
   if (!bare && !v.split(/[?#]/)[0].includes('/')) return false;
   // Resolve from the site root: a relative path that reaches /pro from any
   // page also reaches it from the root, because extra "../" stop at the root.
   try {
     const u = new URL(v, SITE_ROOT);
-    return u.hostname === HOST && /^\/pro(?:\/|$)/i.test(u.pathname);
+    return u.hostname === HOST && targets.some((t) => PATH[t].test(u.pathname));
   } catch {
     return false;
   }
 }
 
 // Quoted strings in code (a .js file, a <script>, an onclick="...").
-function codeLinks(code) {
+function codeLinks(code, targets) {
   const hits = [];
-  for (const re of QUOTED) for (const m of code.matchAll(re)) if (leadsToBilling(m[1], false)) hits.push(m[0]);
+  for (const re of QUOTED) for (const m of code.matchAll(re)) if (leadsToBilling(m[1], false, targets)) hits.push(m[0]);
   return hits;
 }
 
 // Link places in an HTML / SVG / XML file.
-function markupLinks(text) {
+function markupLinks(text, targets) {
   const hits = [];
-  for (const m of text.matchAll(SCRIPT)) hits.push(...codeLinks(m[1]));
+  for (const m of text.matchAll(SCRIPT)) hits.push(...codeLinks(m[1], targets));
   // Comments aren't links; script bodies were checked just above.
   const tagsOnly = text.replace(COMMENT, '').replace(SCRIPT, '<script></script>');
   for (const tag of tagsOnly.matchAll(TAG)) {
@@ -122,29 +133,32 @@ function markupLinks(text) {
     const refresh = attrs.some((a) => a.name === 'http-equiv' && /refresh/i.test(a.value));
     for (const a of attrs) {
       if (URL_ATTRS.has(a.name) || a.name.endsWith('href')) {
-        if (leadsToBilling(a.value, true)) hits.push(a.text);
+        if (leadsToBilling(a.value, true, targets)) hits.push(a.text);
       } else if (a.name === 'srcset' || a.name === 'imagesrcset') {
-        for (const part of a.value.split(',')) if (leadsToBilling(part.trim().split(/\s+/)[0] ?? '', true)) hits.push(a.text);
+        for (const part of a.value.split(',')) if (leadsToBilling(part.trim().split(/\s+/)[0] ?? '', true, targets)) hits.push(a.text);
       } else if (a.name.startsWith('on')) {
-        hits.push(...codeLinks(decodeEntities(a.value)));
+        hits.push(...codeLinks(decodeEntities(a.value), targets));
       } else if (a.name === 'content' && refresh) {
         const url = /\burl\s*=\s*['"]?([^'";]+)/i.exec(decodeEntities(a.value));
-        if (url && leadsToBilling(url[1], true)) hits.push(a.text);
+        if (url && leadsToBilling(url[1], true, targets)) hits.push(a.text);
       }
     }
   }
   return hits;
 }
 
-// Every place in `text` that leads to /pro.
+// Every place in `text` that leads to a billing page (any of `targets`).
 //   kind 'code':   a .js / .json file (its quoted strings).
 //   kind 'markup': an HTML / SVG / XML file.
 //   ownText: the file has no pro-typed text (everything except the generated
-//            book/ pages), so a bare "app.booknstyle.com/pro" anywhere in it
-//            is flagged too, even as plain text.
-export function billingLinksIn(text, kind, ownText = true) {
-  const hits = kind === 'code' ? codeLinks(text) : markupLinks(text);
-  if (ownText && ABSOLUTE.test(unmask(text))) hits.push(`${HOST}/pro`);
+//            book/ pages), so a bare "app.booknstyle.com/pro" (or /shop-plan)
+//            anywhere in it is flagged too, even as plain text.
+export function billingLinksIn(text, kind, ownText = true, targets = TARGETS) {
+  const hits = kind === 'code' ? codeLinks(text, targets) : markupLinks(text, targets);
+  if (ownText) {
+    const plain = unmask(text);
+    for (const t of targets) if (ABSOLUTE[t].test(plain)) hits.push(`${HOST}/${t}`);
+  }
   return hits;
 }
 
@@ -154,7 +168,6 @@ const CODE_FILE = /\.(?:m?js|json|webmanifest)$/i;
 export async function assertNoLinksToBilling(dir, rel = '') {
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const relPath = rel ? `${rel}/${entry.name}` : entry.name;
-    if (relPath === 'pro') continue; // the billing page itself
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       await assertNoLinksToBilling(full, relPath);
@@ -166,9 +179,14 @@ export async function assertNoLinksToBilling(dir, rel = '') {
       : CODE_FILE.test(entry.name) || !path.extname(entry.name) ? 'code'
       : null;
     if (!kind) continue; // images, fonts
-    const hits = billingLinksIn(await fs.readFile(full, 'utf8'), kind, !relPath.startsWith('book/'));
-    if (hits.length) {
-      throw new Error(`${relPath} links to the /pro/ billing page (${hits[0]}); only emails may link there`);
+    const text = await fs.readFile(full, 'utf8');
+    // A billing page may link to itself, and to no other billing page.
+    for (const t of TARGETS) {
+      if (relPath.split('/')[0] === t) continue;
+      const hits = billingLinksIn(text, kind, !relPath.startsWith('book/'), [t]);
+      if (hits.length) {
+        throw new Error(`${relPath} links to the /${t}/ billing page (${hits[0]}); only emails may link there`);
+      }
     }
   }
 }

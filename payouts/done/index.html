@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Payouts | BookNStyle</title>
+<meta name="description" content="Close this window to see your payouts status in BookNStyle.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#0A0B11">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/img/mark.png">
+<link rel="stylesheet" href="/assets/editorial.css">
+<!--
+  https://app.booknstyle.com/payouts/done/ : where Stripe sends a pro when
+  they finish "Set up payouts" (stripe-connect-link return_url; Luxury
+  refinement R10, owner approved Oct 30 2026). It used to fall back to the
+  booknstyle.com sales page in the middle of a task.
+
+  The app opens Stripe in an in-app browser sheet (lib/payoutsSetup.ts), so
+  this page is shown inside BookNStyle: the pro taps Done (iPhone) or the X
+  (Android) and the app refreshes their payouts status by itself. Nothing
+  here reads or sends anything: no script, no data. Stripe has already
+  saved the details by the time it sends the pro here; whether payouts are
+  fully on is Stripe's answer, which the app shows on return.
+
+  Bug 28 (Nov 1 2026): Stripe also sends a pro here when they leave setup
+  before the end, so this page never says "Payouts are set." It sends them
+  back to the app, which shows the real status and any step still needed.
+
+  Rules for this page: no prices, no competitor names, no em or en dashes,
+  no full-screen spinner. The look is the link site's (/assets/editorial.css).
+-->
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
+    <img src="/img/mark.png" alt="">
+    <span>BookNStyle</span>
+    <i></i>
+  </a>
+</header>
+<main>
+  <section class="card center">
+    <p class="eyebrow">Payouts</p>
+    <h1>You're <em>back.</em></h1>
+    <p class="sub">Close this window to see your payouts status in BookNStyle. If anything is still needed, the app shows you what's next.</p>
+  </section>
+</main>
+</body>
+</html>

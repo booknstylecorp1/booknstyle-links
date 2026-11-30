@@ -102,10 +102,69 @@ test('text a pro typed on a generated book/ page cannot block the build', () => 
   }
 });
 
+test('the Shop plan page (/shop-plan/) is protected the same way (Shops plan L.5)', () => {
+  const bad = [
+    '<a href="/shop-plan/">x</a>',
+    '<a href="shop-plan/">x</a>',
+    '<a href="../shop-plan">x</a>',
+    '<a href="/%73hop-plan/">x</a>',
+    '<a href="&#47;shop-plan/">x</a>',
+    '<a href="https://app.booknstyle.com/shop-plan/?checkout=success">x</a>',
+    '<a href="//APP.booknstyle.com/Shop-Plan">x</a>',
+    '<form action="/shop-plan/"><button>x</button></form>',
+    '<meta http-equiv="refresh" content="0; url=/shop-plan/">',
+    '<button onclick="location=\'../shop-plan/\'">x</button>',
+    "<script>window.open('/shop-plan/')</script>",
+    '<p>app.booknstyle.com/shop-plan</p>',
+  ];
+  for (const html of bad) {
+    assert.ok(billingLinksIn(page(html), 'markup').length > 0, `missed: ${html}`);
+  }
+  for (const js of ['location.assign("/shop-plan/")', "var u = 'https://app.booknstyle.com/shop-plan';", '{"components":[{"/":"/shop-plan/*"}]}']) {
+    assert.ok(billingLinksIn(js, 'code').length > 0, `missed: ${js}`);
+  }
+  const ok = [
+    '<a href="/shop-planner">x</a>',
+    '<a href="/shop/">x</a>',
+    '<a href="/book/shop-plan-barbers">x</a>',
+    "<script>show('shop-plan')</script>",
+    '<div id="shop-plan"></div>',
+    '<p>Ask about our shop plan.</p>',
+  ];
+  for (const html of ok) {
+    assert.deepEqual(billingLinksIn(page(html), 'markup'), [], `false alarm: ${html}`);
+  }
+});
+
+test('a shop page at book/<shop> may not link to /shop-plan/, and the two billing pages may not link to each other', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'billing-guard-shop-'));
+  try {
+    for (const f of ['index.html', 'pro/index.html', 'pro/app.js', 'shop-plan/index.html', 'shop-plan/app.js']) {
+      await fs.mkdir(path.dirname(path.join(tmp, f)), { recursive: true });
+      await fs.copyFile(path.join(SITE_DIR, f), path.join(tmp, f));
+    }
+    await assertNoLinksToBilling(tmp); // each billing page links only to itself
+
+    await fs.mkdir(path.join(tmp, 'book'));
+    await fs.writeFile(path.join(tmp, 'book', 'fade-house.html'), page('<a href="/shop-plan/">Get a Shop plan</a>'));
+    await assert.rejects(assertNoLinksToBilling(tmp), /book\/fade-house\.html links to the \/shop-plan\/ billing page/);
+    await fs.rm(path.join(tmp, 'book', 'fade-house.html'));
+
+    await fs.writeFile(path.join(tmp, 'pro', 'extra.html'), page('<a href="../shop-plan/">Shops</a>'));
+    await assert.rejects(assertNoLinksToBilling(tmp), /pro\/extra\.html links to the \/shop-plan\/ billing page/);
+    await fs.rm(path.join(tmp, 'pro', 'extra.html'));
+
+    await fs.writeFile(path.join(tmp, 'shop-plan', 'extra.html'), page('<a href="/pro/">Pro</a>'));
+    await assert.rejects(assertNoLinksToBilling(tmp), /shop-plan\/extra\.html links to the \/pro\/ billing page/);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('the real site passes, and a bad file anywhere but pro/ fails it', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'billing-guard-'));
   try {
-    for (const f of ['index.html', '404.html', 'CNAME', '.nojekyll', '.well-known/apple-app-site-association', '.well-known/assetlinks.json', 'pro/index.html', 'pro/app.js']) {
+    for (const f of ['index.html', '404.html', 'CNAME', '.nojekyll', '.well-known/apple-app-site-association', '.well-known/assetlinks.json', 'pro/index.html', 'pro/app.js', 'shop-plan/index.html', 'shop-plan/app.js']) {
       await fs.mkdir(path.dirname(path.join(tmp, f)), { recursive: true });
       await fs.copyFile(path.join(SITE_DIR, f), path.join(tmp, f));
     }

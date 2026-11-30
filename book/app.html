@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-Jl0BZx3P/5HhpOKiOA+oQ5pFWfncLD6J2fNzNKrUAs0='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-j6SMpFo/oIk+m+BMhQxbcRK7ZG0LthihMTpVSM5NehU='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -67,6 +67,15 @@
     and the unused token ("try again"); only other refusals call the link
     expired.
   - Tests: node --test scripts/reset-page.test.mjs (from web/links).
+
+  Shops (finish list item 9): a shop's team invite is this address with
+  ?join=<token>. With the app installed it opens the invite in the app
+  (app/+native-intent.tsx). When it opens here instead, the page says a shop
+  invited them, to get the app on this phone and tap the link again, and
+  "Open your invite" uses the app's own address for the invite screen
+  (booknstyle://shop/join/<token>, or an intent: link on Android). On a
+  computer it asks them to open the link on their phone. It never shows the
+  shop's name or anything about the invite (the page reads nothing).
 
   Oct 30 2026 (owner, Luxury Refinement R6, R21 step one):
   - On a computer: "Open this on your phone" with a QR code of this page
@@ -183,7 +192,7 @@
 
   <main>
     <section class="card center">
-      <p class="eyebrow">BookNStyle</p>
+      <p class="eyebrow" id="eyebrow">BookNStyle</p>
       <h1 id="title">Open the <em>app</em></h1>
       <p class="sub" id="sub">Your bookings, schedule and messages are in the BookNStyle app.</p>
       <a class="btn btn--gold" id="open" href="booknstyle://">Open BookNStyle
@@ -295,6 +304,14 @@
     return;
   }
 
+  // A shop's team invite: ?join=<token> (Shops; the invite link a shop owner
+  // shares, app/shop/join/[token].tsx in the app). With the app installed the
+  // link opens the invite in the app and this page never shows.
+  if (query.has('join')) {
+    showJoin((query.get('join') || '').trim().toLowerCase(), isPhone, /android/i.test(ua));
+    return;
+  }
+
   if (!isPhone) {
     // A computer can't open the phone app: a code to scan instead.
     $('open').hidden = true;
@@ -321,6 +338,35 @@
     var accent = document.createElement('em');
     accent.textContent = accentWord;
     title.appendChild(accent);
+  }
+
+  // The invite page: get the app, then the same link opens the invite in it.
+  // "Open your invite" uses the app's own address for the invite screen. Only
+  // a whole token (64 letters and numbers) is ever put in that address.
+  function showJoin(token, onPhone, onAndroid) {
+    document.title = 'Your shop invite · BookNStyle';
+    $('eyebrow').textContent = 'Shop invite';
+    $('qr').hidden = true;
+    if (!/^[0-9a-f]{64}$/.test(token)) {
+      setTitle('This invite link is ', 'incomplete');
+      $('sub').textContent = "Copy the whole link from the shop's message, or ask the shop to send it again.";
+      $('open').hidden = true;
+      return;
+    }
+    if (!onPhone) {
+      setTitle('Open this invite on your ', 'phone');
+      $('sub').textContent = "Shop invites open in the BookNStyle app. Open this link on the phone you'll use for BookNStyle, for example by texting or emailing it to yourself.";
+      $('open').hidden = true;
+      return;
+    }
+    setTitle("You're invited to ", 'join');
+    $('sub').textContent = 'A shop invited you to its team on BookNStyle. Get the app on this phone, then tap the invite link again. It opens your invite in the app, where you read it and choose whether to join.';
+    var path = 'shop/join/' + token;
+    $('open').href = onAndroid
+      ? 'intent://' + path + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
+      : 'booknstyle://' + path;
+    $('open').firstChild.nodeValue = 'Open your invite ';
+    if (live) $('note').textContent = "Don't have the app yet?";
   }
 
   // The reset email's button (?to=reset-password&token_hash=…): set the new
@@ -556,7 +602,11 @@
           return c.auth.updateUser({ password: password }).then(function (u) {
             var alreadySet = !!u.error && isSamePassword(u.error);
             if (u.error && !alreadySet) return show('reset', changePasswordMessage(u.error));
-            // Only this page's sign-in ends; a phone signed in stays signed in.
+            // This ends only this page's own sign-in (scope 'local'). The phone
+            // does not stay signed in: on a password change Supabase revokes the
+            // refresh tokens of every other session, so a phone already signed in
+            // has to log in again with the new password once its current access
+            // token runs out (access tokens can last up to about 1 hour).
             return c.auth.signOut({ scope: 'local' }).catch(function () {}).then(function () { done(alreadySet); });
           });
         });

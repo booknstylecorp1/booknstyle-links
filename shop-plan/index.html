@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BookNStyle Shop plan · Billing</title>
+<meta name="description" content="Start or manage your BookNStyle Shop plan.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<!--
+  The same policy as /pro/: only this origin, the pinned supabase-js file on
+  jsDelivr (checked by its hash below) and BookNStyle's Supabase project. No
+  inline scripts, no trackers, no other hosts.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; form-action 'self'; base-uri 'none'">
+<meta name="theme-color" content="#0A0B11">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/img/mark.png">
+<!--
+  BookNStyle Shop plan billing page: https://app.booknstyle.com/shop-plan/
+  (Shops finish list items 1 and 2, migration 125). The Pro plan page's
+  pattern (/pro/), for shop owners.
+
+  WHY this page exists: Google Play doesn't let the Android app sell a plan,
+  and the Shop plan is sold on the website first (Shops plan L.5). The
+  iPhone app links here on the US storefront only (Apple 3.1.1(a)); the
+  Android app shows a plain line with no link, ever (lib/shopSetup.ts).
+
+  Nothing in the Android app, and no other page on this site, links here,
+  including the shop pages at /book/<shop> (scripts/billing-guard.mjs fails
+  the build otherwise). Owners reach it from BookNStyle's own emails, the
+  iPhone app on the US storefront, or by typing the address.
+
+  Sign-in: the same as /pro/ (email and password, or an emailed code). What
+  a signed-in owner can do is limited by the server: get_my_shop_plan
+  (migration 125) reads only their own shop, and shop-plan-billing only ever
+  acts on the caller's own shop.
+
+  Owner decisions: paid from the first day, no free period (Nov 22 2026);
+  annual Shop 6, 8 and 10 held back until Apple grants its higher price
+  points (LD10 (ii), a server setting). Prices show only here and in the
+  billing emails, never in store text or promo.
+-->
+<link rel="stylesheet" href="/assets/editorial.css">
+<style>
+  /* Only what this page has. The rest is /assets/editorial.css. */
+  main { max-width: 520px; }
+  .sub { margin-top: 10px; }
+  .stack > * + * { margin-top: 14px; }
+
+  /* While the page starts: a quiet placeholder of the card (the owner's rule: no spinners) */
+  .loading { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 4px 0 6px; }
+  .ph { background: rgba(245, 244, 238, .07); border-radius: 999px; }
+  .ph--eyebrow { width: 34%; height: 12px; }
+  .ph--title { width: 60%; height: 34px; margin-bottom: 10px; }
+  .ph--field { width: 100%; height: 52px; border-radius: 14px; }
+  .ph--button { width: 100%; height: 56px; }
+
+  /* Fields: the waitlist's navy boxes */
+  label { display: block; font-size: 13px; font-weight: 500; letter-spacing: .01em; color: var(--text-2); margin-bottom: 8px; }
+  input[type="email"], input[type="password"], input[type="text"] {
+    width: 100%; min-height: 52px; padding: 0 16px; border-radius: 14px;
+    font: 400 16px/1.4 var(--sans); color: var(--text);
+    background: var(--field); border: 1px solid var(--field-line);
+    -webkit-appearance: none; appearance: none;
+    transition: border-color .3s, box-shadow .3s, background-color .3s;
+  }
+  input:hover { border-color: rgba(223, 185, 144, .38); }
+  input:focus { outline: none; border-color: var(--champ-l); box-shadow: 0 0 0 4px rgba(200, 149, 106, .2); background-color: rgba(10, 11, 17, .78); }
+  /* A browser's saved email or password keeps the navy box */
+  input:-webkit-autofill, input:-webkit-autofill:hover {
+    -webkit-text-fill-color: var(--text); caret-color: var(--text);
+    -webkit-box-shadow: 0 0 0 1000px #121426 inset; box-shadow: 0 0 0 1000px #121426 inset;
+  }
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--text);
+    -webkit-box-shadow: 0 0 0 1000px #121426 inset, 0 0 0 4px rgba(200, 149, 106, .2);
+    box-shadow: 0 0 0 1000px #121426 inset, 0 0 0 4px rgba(200, 149, 106, .2);
+  }
+  .code-input { letter-spacing: 6px; font-size: 22px !important; text-align: center; font-variant-numeric: tabular-nums; }
+
+  /* Text buttons (a different email, Sign out) */
+  .link {
+    -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 4px 0; cursor: pointer;
+    font: 600 14px/1.4 var(--sans); color: var(--champ-l);
+    text-decoration: underline; text-decoration-color: rgba(223, 185, 144, .4); text-underline-offset: 3px;
+  }
+  .link:hover { text-decoration-color: currentColor; }
+  .hint { font-size: 13px; color: var(--text-3); }
+  .divider {
+    display: flex; align-items: center; gap: 14px; margin: 24px 0;
+    color: var(--text-3); font-size: 12px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase;
+  }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  /* Messages */
+  .notice { border-radius: 14px; padding: 12px 14px; font-size: 15px; line-height: 1.5; border: 1px solid transparent; }
+  .notice.error { background: rgba(242, 167, 160, .08); border-color: rgba(242, 167, 160, .35); color: var(--danger); }
+  .notice.ok { background: rgba(200, 149, 106, .12); border-color: rgba(223, 185, 144, .42); color: var(--text); }
+  .notice.info { background: rgba(245, 244, 238, .04); border-color: var(--line-soft); color: var(--text-2); }
+
+  /* Choosing a plan: the waitlist's choice cards */
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { font-size: 13px; font-weight: 500; letter-spacing: .01em; color: var(--text-2); margin-bottom: 10px; padding: 0; }
+  .plans { display: grid; gap: 12px; }
+  .plan {
+    display: block; position: relative; cursor: pointer; margin: 0;
+    font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--text);
+    border: 1px solid rgba(245, 244, 238, .12); border-radius: 20px; padding: 18px 18px 16px;
+    background: rgba(245, 244, 238, .03);
+    transition: border-color .3s, background-color .3s, box-shadow .3s;
+  }
+  .plan:hover { border-color: rgba(223, 185, 144, .42); }
+  .plan input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .plan.selected {
+    border-color: var(--champ-l);
+    background: linear-gradient(160deg, rgba(200, 149, 106, .22), rgba(200, 149, 106, .05));
+    box-shadow: inset 0 0 0 1px rgba(223, 185, 144, .35);
+  }
+  .plan:focus-within { outline: 2px solid var(--champ-l); outline-offset: 3px; }
+  .plan:focus-within:not(:has(input:focus-visible)) { outline: none; }
+  .plan-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .plan-name { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  .pill { font-size: 12px; font-weight: 600; letter-spacing: .02em; border-radius: 999px; padding: 4px 11px; background: var(--grad-gold); color: var(--ink-text); }
+  .price { font-family: var(--serif); font-weight: 400; font-size: 40px; line-height: 1.05; letter-spacing: -.02em; margin-top: 10px; }
+  .price small { font-family: var(--sans); font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--text-3); }
+  .plan-note { font-size: 13px; color: var(--text-3); margin-top: 6px; }
+  /* On the gold-tinted chosen card, the 56% gray drops just under 4.5:1 */
+  .plan.selected .plan-note, .plan.selected .price small { color: var(--text-2); }
+  .fine { font-size: 13px; color: var(--text-3); text-align: center; }
+  .trust { color: var(--text-2); margin-top: 2px; }
+
+  /* The plan a pro has */
+  .status-badge {
+    display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+    border-radius: 999px; padding: 5px 12px; background: var(--grad-gold); color: var(--ink-text);
+  }
+  .status-badge.warn { background: rgba(242, 167, 160, .12); color: var(--danger); box-shadow: inset 0 0 0 1px rgba(242, 167, 160, .4); }
+  .rows { border-top: 1px solid var(--line); margin: 16px 0 0; }
+  .rows div { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line-soft); font-size: 15px; }
+  .rows dt { color: var(--text-3); }
+  .rows dd { margin: 0; font-weight: 600; text-align: right; color: var(--text); }
+  .benefits { list-style: none; margin: 22px 0 0; padding: 18px 0 0; border-top: 1px solid var(--line-soft); font-size: 14px; color: var(--text-2); }
+  .benefits li { position: relative; padding: 5px 0 5px 26px; }
+  .benefits li::before {
+    content: ""; position: absolute; left: 3px; top: 12px; width: 10px; height: 5px;
+    border-left: 1.6px solid var(--champ-l); border-bottom: 1.6px solid var(--champ-l); transform: rotate(-45deg);
+  }
+  .who {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line-soft); font-size: 14px; color: var(--text-3);
+  }
+  .who span { overflow-wrap: anywhere; }
+  .who strong { color: var(--text); font-weight: 600; }
+
+  /* The tier grid and the period switch */
+  .periods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .period { text-align: center; padding: 12px 10px; }
+  .period .plan-name { display: block; }
+  .tiers { display: grid; gap: 10px; }
+  .plan.unavailable { opacity: .55; cursor: not-allowed; }
+  .plan.unavailable:hover { border-color: rgba(245, 244, 238, .12); }
+  .tier-price { font-family: var(--serif); font-weight: 400; font-size: 30px; line-height: 1.1; letter-spacing: -.02em; margin-top: 6px; display: block; }
+  .tier-price small { font-family: var(--sans); font-size: 14px; color: var(--text-3); }
+  .plan.selected .tier-price small { color: var(--text-2); }
+  .actions { display: grid; gap: 10px; margin-top: 18px; }
+  .pending { margin-top: 14px; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js"
+        integrity="sha384-wUhGjm8yom7j8IkWM5ZzIdOO/62dez3WNulthrcTYBqGaTi9lWhKKCnVtcxT2CEI"
+        crossorigin="anonymous" defer></script>
+<script src="/shop-plan/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
+      <img src="/img/mark.png" alt="">
+      <span>BookNStyle</span>
+      <i></i>
+    </a>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="page-title">
+      <div class="loading" id="loading" role="status" aria-label="Loading">
+        <div class="ph ph--eyebrow"></div><div class="ph ph--title"></div>
+        <div class="ph ph--field"></div><div class="ph ph--field"></div><div class="ph ph--button"></div>
+      </div>
+
+      <!-- Signed out -->
+      <div id="view-signin" hidden>
+        <div class="center">
+          <p class="eyebrow">For shop owners</p>
+          <h1 id="signin-title" tabindex="-1">Your <em>Shop plan</em></h1>
+          <p class="sub">Sign in with the BookNStyle account that owns your shop.</p>
+        </div>
+        <div class="stack" style="margin-top:22px">
+          <p class="notice" id="signin-notice" role="status" hidden></p>
+
+          <form id="password-form" class="stack" novalidate>
+            <div>
+              <label for="pw-email">Email</label>
+              <input id="pw-email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required>
+            </div>
+            <div>
+              <label for="pw-password">Password</label>
+              <input id="pw-password" type="password" autocomplete="current-password" required>
+            </div>
+            <button class="btn btn--gold btn--block" type="submit" id="pw-submit">Sign in</button>
+          </form>
+
+          <div class="divider" aria-hidden="true">or</div>
+
+          <form id="otp-form" class="stack" novalidate>
+            <div>
+              <label for="otp-email">Email me a sign-in code</label>
+              <input id="otp-email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" required>
+              <p class="hint" style="margin-top:6px">For accounts made with Apple, Google or Facebook, too. Used Apple's “Hide My Email”? Enter that @privaterelay.appleid.com address.</p>
+            </div>
+            <button class="btn btn--ghost btn--block" type="submit" id="otp-send">Email me a code</button>
+          </form>
+
+          <form id="code-form" class="stack" novalidate hidden>
+            <div>
+              <label for="otp-code">Enter the code we emailed to <span id="code-email"></span></label>
+              <input id="otp-code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required>
+            </div>
+            <button class="btn btn--gold btn--block" type="submit" id="code-submit">Sign in</button>
+            <p class="center"><button class="link" type="button" id="code-back">Use a different email or send a new code</button></p>
+          </form>
+        </div>
+      </div>
+
+      <!-- Signed in -->
+      <div id="view-account" hidden>
+        <div class="center">
+          <p class="eyebrow">BookNStyle Shop plan</p>
+          <h1 id="account-title" tabindex="-1">Your Shop plan</h1>
+          <p class="sub" id="account-sub" hidden></p>
+        </div>
+        <div class="stack" style="margin-top:22px">
+          <p class="notice" id="account-notice" role="status" hidden></p>
+
+          <!-- No shop, shops not open, a closed shop, or a plan billed through Apple -->
+          <div id="plan-message" class="stack" hidden>
+            <p id="message-text"></p>
+          </div>
+
+          <!-- A plan that is on (or set to end) -->
+          <div id="plan-active" hidden>
+            <span class="status-badge" id="active-badge"></span>
+            <dl class="rows">
+              <div><dt>Plan</dt><dd id="active-plan"></dd></div>
+              <div><dt>Seats</dt><dd id="active-seats"></dd></div>
+              <div><dt id="active-date-label"></dt><dd id="active-date"></dd></div>
+            </dl>
+            <p class="hint" style="margin-top:12px" id="active-text"></p>
+            <div class="notice info pending" id="pending" hidden>
+              <span id="pending-text"></span>
+              <p style="margin-top:10px"><button class="link" type="button" id="keep-current">Keep my current plan</button></p>
+            </div>
+            <div class="actions">
+              <button class="btn btn--gold btn--block" type="button" id="change-open">Change plan</button>
+              <button class="btn btn--ghost btn--block" type="button" id="manage">Update card or see invoices</button>
+              <button class="btn btn--ghost btn--block" type="button" id="cancel">Cancel plan</button>
+              <button class="btn btn--gold btn--block" type="button" id="resume" hidden>Keep my plan</button>
+            </div>
+            <p class="fine" style="margin-top:10px">Card and invoices open on Stripe's secure page.</p>
+          </div>
+
+          <!-- A payment Stripe is still retrying: the grace period -->
+          <div id="plan-problem" hidden>
+            <span class="status-badge warn">Payment problem</span>
+            <p style="margin-top:12px" id="problem-text">Your last payment didn't go through, so new bookings at your shop are paused. Bookings already made stay as booked. Update your card and we'll try the payment again.</p>
+            <button class="btn btn--gold btn--block" type="button" id="fix-card" style="margin-top:18px">Update card</button>
+          </div>
+
+          <!-- Choosing a plan: a new one, or a change -->
+          <form id="plan-choose" class="stack" novalidate hidden>
+            <p id="choose-pitch">One plan for your shop: a seat for each pro on your team, you included if you do services. Your shop page, team bookings and the split report.</p>
+            <p class="hint" id="choose-team" hidden></p>
+            <fieldset>
+              <legend>How often to pay</legend>
+              <div class="periods">
+                <label class="plan period" id="period-monthly">
+                  <input type="radio" name="period" value="monthly" checked>
+                  <span class="plan-name">Monthly</span>
+                </label>
+                <label class="plan period" id="period-annual">
+                  <input type="radio" name="period" value="annual">
+                  <span class="plan-name">Annual · 10% off</span>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Choose a Shop plan</legend>
+              <div class="tiers" id="tiers"></div>
+            </fieldset>
+            <!-- A yearly plan: the renewal words (Shop Terms item 16), and for a
+                 Wisconsin shop the owner's initials beside them (Wis. Stat. 134.49). -->
+            <p class="fine" id="choose-renewal" hidden></p>
+            <div id="initials-row" hidden>
+              <label for="renewal-initials">Your initials, to confirm you read this</label>
+              <input id="renewal-initials" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8">
+            </div>
+            <button class="btn btn--gold btn--block" type="submit" id="start"></button>
+            <p class="fine" id="choose-fine"></p>
+            <p class="center" id="choose-back-row" hidden><button class="link" type="button" id="choose-back">Back to my plan</button></p>
+            <p class="fine trust">Sold by BookNStyle LLC · Secure checkout by Stripe · Cancel anytime</p>
+          </form>
+
+          <div class="who">
+            <span>Signed in as <strong id="who-email"></strong></span>
+            <button class="link" type="button" id="sign-out">Sign out</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- The page couldn't start (script blocked, offline). -->
+      <div id="view-error" class="center stack" hidden>
+        <h1 tabindex="-1" id="error-title">Something went wrong</h1>
+        <p class="sub" id="error-text">Check your connection and reload the page.</p>
+      </div>
+
+      <noscript>
+        <p class="center" style="padding:24px 0">This page needs JavaScript to sign you in.</p>
+      </noscript>
+    </section>
+
+    <footer>
+      <a href="https://legal.booknstyle.com/terms/">Terms</a> ·
+      <a href="https://legal.booknstyle.com/privacy/">Privacy</a> ·
+      <a href="https://legal.booknstyle.com/support/">Support</a> ·
+      Payments by Stripe · © BookNStyle LLC
+    </footer>
+  </main>
+</body>
+</html>

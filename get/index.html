@@ -6,11 +6,12 @@
 <title>Get BookNStyle</title>
 <meta name="description" content="Get the BookNStyle app on the App Store or Google Play.">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eWX87SmurEY3GolNCBQxF/Yh/fd48LUU59iY0AYRtkU='; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#0A0B11">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/img/mark.png">
-<noscript><meta http-equiv="refresh" content="0;url=/join/"></noscript>
+<noscript><meta http-equiv="refresh" content="0;url=/join/?utm_source=postcard"></noscript>
 <!--
   https://app.booknstyle.com/get : the smart link printed as the QR code on
   the pro postcards (Oct 2026). One code for every phone:
@@ -18,9 +19,12 @@
     Android          -> the Google Play page
     anything else    -> /join/ (what pros get, with both store buttons)
   Until launch day STORE_LINKS is empty, so everyone lands on /join/, which
-  says "Coming soon". Fill both links on launch day together with
-  web/site/main.js and join/index.html (RUNBOOK step 8). The printed URL
+  says "Coming soon". On launch day web/launch/apply.mjs writes both links
+  from web/launch/launch.json (never by hand; RUNBOOK step 8), together with
+  web/site/main.js and join/index.html. The printed URL
   never changes, so postcards printed before launch keep working.
+  /join/ is opened with utm_source=postcard (owner, Oct 30 2026, R6), so its
+  "Join the list" button tags waitlist sign-ups from a postcard scan.
 
   Rules for this page: no prices, no competitor names, no full-screen
   spinner (owner). Must not link to the billing page
@@ -70,7 +74,7 @@
   }
   :focus-visible { outline: 2px solid var(--champ-l); outline-offset: 3px; border-radius: 6px; }
   .top { position: relative; z-index: 1; padding: calc(34px + env(safe-area-inset-top, 0px)) 16px 0; text-align: center; }
-  .brand { display: inline-flex; flex-direction: column; align-items: center; }
+  .brand { display: inline-flex; flex-direction: column; align-items: center; text-decoration: none; color: inherit; }
   .brand img { width: 50px; height: auto; filter: drop-shadow(0 5px 10px rgba(0, 0, 0, .5)); }
   .brand span { margin-top: 12px; font-size: 12px; font-weight: 600; letter-spacing: .42em; margin-right: -.42em; }
   .brand i { display: block; width: 72px; height: 1px; margin-top: 12px; background: linear-gradient(90deg, rgba(200,149,106,0), var(--champ), rgba(200,149,106,0)); }
@@ -115,18 +119,18 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand">
+  <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
     <img src="/img/mark.png" alt="">
     <span>BOOKNSTYLE</span>
     <i></i>
-  </div>
+  </a>
 </header>
 <main>
   <section class="card center">
     <h1 id="title">Taking you to <em>BookNStyle</em></h1>
     <p class="sub" id="note">If nothing happens, pick your store below.</p>
     <div class="links" id="links">
-      <a id="join" href="/join/">See what pros get with BookNStyle</a>
+      <a id="join" href="/join/?utm_source=postcard">See what pros get with BookNStyle</a>
     </div>
   </section>
 </main>
@@ -134,15 +138,14 @@
 (function () {
   'use strict';
 
-  // STORE LINKS: empty until the apps are live; fill both on launch day
-  // (RUNBOOK step 8), for example
-  //   appStore:   'https://apps.apple.com/us/app/booknstyle/id6813224710'
-  //   googlePlay: 'https://play.google.com/store/apps/details?id=com.booknstyle.app'
+  // STORE LINKS: empty until the apps are live. Written on launch day by
+  // web/launch/apply.mjs from web/launch/launch.json (never by hand;
+  // RUNBOOK step 8). The App Store link alone: Android goes to /join/.
   var STORE_LINKS = {
     appStore: 'https://apps.apple.com/app/id6813224710',
     googlePlay: 'https://play.google.com/store/apps/details?id=com.booknstyle.app'
   };
-  var JOIN = '/join/';
+  var JOIN = '/join/?utm_source=postcard';
 
   function link(key) {
     var url = String(STORE_LINKS[key] || '').trim();

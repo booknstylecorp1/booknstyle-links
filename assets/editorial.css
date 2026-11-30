@@ -1,13 +1,16 @@
 /* app.booknstyle.com: the shared "Editorial Luxe" look of booknstyle.com and
-   its waitlist (web/site/styles.css), the same look as this site's booking
-   page (index.html / 404.html). Used by book/app.html, get/, join/, owner/
-   and the Pro billing page. Dark only, like the website.
+   its waitlist (web/site/styles.css). Used by the booking page (index.html /
+   404.html, and so every /book/<handle> page), book/app.html, join/, owner/
+   and the Pro billing page; get/ writes the same look out inline. Dark only,
+   like the website.
 
-   Why a file here and not Google Fonts: get/, join/, owner/ and the billing
-   page have strict Content-Security-Policies (default-src 'none') that only allow
-   this site. So the fonts live here too (webfonts/: the same Bodoni Moda
-   and Inter files Google Fonts serves to the booking page, so the type
-   looks identical), and the film grain is grain.svg, not a data: image.
+   Why a file here and not Google Fonts: join/, owner/ and the billing page
+   have strict Content-Security-Policies (default-src 'none') that only allow
+   this site, and since Oct 30 2026 the booking page uses it too, for a
+   quicker first view on cellular (owner, R24). So the fonts live here
+   (webfonts/: the same Bodoni Moda and Inter files Google Fonts served, so
+   the type looks identical), and the film grain is grain.svg, not a data:
+   image.
    Both fonts are under the SIL Open Font License (webfonts/OFL-*.txt).
 
    Not "fonts/": generate.mjs never publishes a folder named fonts (that
@@ -192,6 +195,7 @@ h1 em {
 .btn--gold:active { transform: translateY(0) scale(.985); }
 .btn--ghost { background: rgba(245, 244, 238, .02); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 .btn--ghost:hover { box-shadow: inset 0 0 0 1px var(--champ-l); transform: translateY(-2px); background: rgba(200, 149, 106, .06); }
+.btn--ghost:active { transform: translateY(0) scale(.985); }
 .btn--block { display: flex; width: 100%; padding: 0 22px; }
 .btn:disabled { opacity: .7; cursor: default; transform: none; }
 .btn:disabled::after { display: none; }
@@ -202,9 +206,10 @@ h1 em {
   margin-top: 14px; -webkit-appearance: none; appearance: none; border: 0; background: transparent; cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line); color: var(--champ-l);
   font: 600 14px var(--sans); border-radius: 999px; padding: 9px 18px;
-  transition: box-shadow .3s;
+  transition: box-shadow .3s, transform .2s var(--ease-out);
 }
 .copy:hover { box-shadow: inset 0 0 0 1px var(--champ-l); }
+.copy:active { transform: scale(.97); }
 
 /* ==========================================================================
    Pieces from the booking page
@@ -232,6 +237,6 @@ footer a:hover { color: var(--champ-l); }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn, .btn svg, .btn--gold::after, .copy { transition: none; }
-  .btn--gold:hover, .btn--ghost:hover { transform: none; }
+  .btn--gold:hover, .btn--ghost:hover, .btn:active, .copy:active { transform: none; }
   .btn--gold:hover::after { transform: translateX(0) skewX(-20deg); }
 }

@@ -1,6 +1,14 @@
 # Rebuilds app.booknstyle.com from the BookNStyle database and publishes it.
 # Every 15 minutes, so a new pro (or a changed photo, name or service) gets a
 # rich link preview soon after; also on every push and on demand.
+#
+# Least privilege: no job gets more than it needs. The build job (which runs
+# npm packages and our generator) can only READ the repo and keeps no push
+# token on disk; publishing needs only the Pages rights; only the tiny
+# keep-alive job can push, and it runs no npm code. Each action is pinned to
+# an exact commit (the tag it was at is in the comment), so a moved tag can't
+# swap in different code. To update one, look up the new tag's commit:
+#   gh api repos/actions/checkout/git/ref/tags/v4 --jq .object.sha
 name: Build and publish invite pages
 
 on:
@@ -12,10 +20,7 @@ on:
   repository_dispatch:
     types: [pros-changed]
 
-permissions:
-  contents: write     # the monthly keep-alive commit (see below)
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -24,22 +29,59 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      # @resvg/resvg-js ships its native file as a regular npm package (no
+      # install script needed), so --ignore-scripts is safe and stops any
+      # package from running code during install.
+      # The check that no page but /pro/ links to billing (Google Play rules).
+      - run: node --test scripts/billing-guard.test.mjs
+      # Demo and test pros get no page (scripts/public-pros.mjs).
+      - run: node --test scripts/public-pros.test.mjs
+      # A shop's preview: all-in prices, the words, demo shops left out (scripts/shop-pages.mjs).
+      - run: node --test scripts/shop-pages.test.mjs
+      # Each team pro's own link at the shop (153): only their services, at their own price.
+      - run: node --test scripts/shop-pro-links.test.mjs
+      # The reset email's browser page (book/app.html): the token is used only on save.
+      - run: node --test scripts/reset-page.test.mjs
       - run: node scripts/generate.mjs
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: _site
-      # GitHub pauses scheduled workflows in a public repository after 60
-      # days without a commit. An empty commit once a month keeps the
-      # 15-minute rebuild running.
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+
+  # GitHub pauses scheduled workflows in a public repository after 60 days
+  # without a commit. An empty commit once a month keeps the 15-minute
+  # rebuild running. The only job that can push, and it runs no npm code.
+  keep-alive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Keep the schedule alive
-        if: github.event_name == 'schedule'
         run: |
           last=$(git log -1 --format=%ct)
           if [ $(( $(date +%s) - last )) -gt $(( 30 * 24 * 3600 )) ]; then
@@ -48,13 +90,3 @@ jobs:
             git commit --allow-empty -m "Keep the invite-page schedule running"
             git push
           fi
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

@@ -9,12 +9,14 @@
 <meta name="referrer" content="no-referrer">
 <!--
   Nothing from any other host except the one call to BookNStyle's Supabase
-  project. The script is inline, and it only ever writes text (textContent),
-  never markup, so nothing on the page can be turned into code. The look
+  project. The script is inline and allowed by its exact hash (after any
+  edit to it, run node scripts/csp-hashes.mjs --fix owner), and it only
+  ever writes text (textContent), never markup, so nothing on the page can
+  be turned into code. The look
   and its fonts come from this site (/assets/editorial.css,
   /assets/webfonts/): style-src and font-src 'self'.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cNIkU0dPw1ND13kAA+Ao+qGNSphOxPBXblq80/4YPks='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#0A0B11">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/img/mark.png">
@@ -51,6 +53,10 @@
     unban_card        a card banned after a fraud dispute
     no_show_release   "Pro didn't show" report: the pro was there
     no_show_refund    "Pro didn't show" report: cancel and refund
+    clear_capture_hold  end a pause on a pro's card payments (migration 078)
+    refund_did_not_happen  "it didn't happen" report: refund the client (078)
+    credential_approve   a massage credential staff checked (migration 086)
+    credential_reject    turn a credential down, with the reason in the link
 
   Not linked from anywhere on this site, and not in .well-known/, so it
   always opens in the browser, never in the app. Like every page on this
@@ -79,7 +85,7 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/">
+    <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
       <img src="/img/mark.png" alt="">
       <span>BookNStyle</span>
       <i></i>
@@ -102,6 +108,7 @@
     <footer>
       <a href="https://legal.booknstyle.com/terms/">Terms</a> ·
       <a href="https://legal.booknstyle.com/privacy/">Privacy</a> ·
+      <a href="https://legal.booknstyle.com/support/">Support</a> ·
       © BookNStyle LLC
     </footer>
   </main>
@@ -109,6 +116,13 @@
 <script>
 (function () {
   'use strict';
+
+  // Never run inside another site's frame (clickjacking). GitHub Pages
+  // can't send the frame-ancestors header, so the page refuses instead.
+  if (window.top !== window.self) {
+    document.documentElement.style.display = 'none';
+    return;
+  }
 
   var FUNCTION_URL = 'https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/owner-action';
 
@@ -163,7 +177,62 @@
         'If the late-cancellation charge for pros is switched on, the pro is charged it too.'
       ],
       button: 'Cancel and refund'
+    },
+    move_to_in_person: {
+      eyebrow: 'Stripe account',
+      title: 'Move this booking to in-person?',
+      lines: [
+        "The card isn't charged for this booking any more, and any hold we can still reach is released. The client and the pro are told to settle directly.",
+        "This can't be undone, and it covers this one booking only."
+      ],
+      button: 'Move to in-person'
+    },
+    clear_capture_hold: {
+      eyebrow: 'Pro payments paused',
+      title: "Clear the pause on this pro's card payments?",
+      lines: [
+        "Mark complete and the automatic charge work for them again. Their finished card bookings are charged at the next automatic run (every 15 minutes).",
+        "Refund any charge that was wrong first, with its \"It didn't happen: refund\" button. Nobody is notified from here."
+      ],
+      button: 'Clear the pause'
+    },
+    refund_did_not_happen: {
+      eyebrow: "Didn't happen",
+      title: "It didn't happen: refund the client?",
+      lines: [
+        "The client's service payment or deposit is refunded to their card and taken back from the pro's account. The booking fee is not refunded.",
+        'The booking is marked cancelled, and the client is told a refund is on its way.'
+      ],
+      button: 'Refund the client'
+    },
+    credential_approve: {
+      eyebrow: 'Credential check',
+      title: 'Approve this credential?',
+      lines: [
+        'The pro can be booked for these services once anything else left is done (their state open, their ID check where it is needed).',
+        'They are told what is left, in the app and by email.'
+      ],
+      button: 'Approve'
+    },
+    credential_reject: {
+      eyebrow: 'Credential check',
+      title: 'Turn this credential down?',
+      lines: [
+        'The pro is told the reason below and what to send instead. If it was approved, they stop being bookable for these services until a new one is approved.'
+      ],
+      button: 'Turn it down'
     }
+  };
+
+  // The reason travels in the reject link ("<id>~<reason>"); the same words
+  // as supabase/functions/_shared/credentials.ts.
+  var REJECT_REASONS = {
+    unreadable: 'Photo unreadable',
+    expired: 'Expired',
+    not_found: 'Not found with the issuing body',
+    name_mismatch: "Name doesn't match the ID or account",
+    local_permit_needed: 'City permit needed',
+    not_accepted: 'Not an accepted credential'
   };
 
   var LINK_HELP = 'Links in BookNStyle emails work for 14 days. For an older one, use the newest email, or make the change in the database.';
@@ -233,7 +302,14 @@
     return;
   }
 
-  show(action.eyebrow, action.title, action.lines, '');
+  var actionLines = action.lines.slice();
+  if (a === 'credential_reject') {
+    var reasonKey = t.split('~')[1] || '';
+    if (Object.prototype.hasOwnProperty.call(REJECT_REASONS, reasonKey)) {
+      actionLines.unshift('Reason: ' + REJECT_REASONS[reasonKey] + '.');
+    }
+  }
+  show(action.eyebrow, action.title, actionLines, '');
   var whenText;
   try {
     whenText = expiresAt.toLocaleString('en-US', {

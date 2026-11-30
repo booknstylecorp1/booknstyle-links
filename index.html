@@ -2,20 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-FkVLWS/7dfJ0hIA0OldvS1afvdwuBEKeSbuToh1lvmc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
 <meta name="description" content="Book your next appointment on BookNStyle. Reminders before every visit, and your first reschedule is free.">
+<meta name="robots" content="index, follow">
 <meta property="og:title" content="Book with your pro on BookNStyle">
-<meta property="og:description" content="Reminders before every visit, and your first reschedule is free.">
+<meta property="og:description" content="Book in a few taps. Reminders before every visit, and your first reschedule is free.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BookNStyle">
 <meta property="og:image" content="https://app.booknstyle.com/og/default.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="BookNStyle. Book the beauty pros near you.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://app.booknstyle.com/og/default.png">
 <meta name="apple-itunes-app" content="app-id=6813224710">
 <meta name="theme-color" content="#0A0B11">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="/img/mark.png">
 <!--
   Invite page for https://app.booknstyle.com/book/<handle>.
@@ -32,68 +37,55 @@
   get_pro_invite_card function (migration 031, which also accepts a pro's
   old handle for 90 days after they change it — migration 040).
 
-  STORE BADGES: STORE_LINKS in the script below, empty until the apps are
-  live (the same switch as join/ and get/). Empty: the badges are faded
-  images, not links, under "Coming soon on iPhone and Android", and the
-  page offers the waitlist instead of the app. LAUNCH DAY: fill both URLs
-  (RUNBOOK step 8), then copy this file over 404.html.
+  Oct 30 2026 (owner, Luxury Refinement M8, R6, R24, R25):
+  - noindex: search engines leave every booking page out until launch.
+    On launch day web/launch/apply.mjs switches it to "index, follow" (the
+    demo pros' "not found" pages stay noindex: generate.mjs, notFoundPage).
+  - Demo and test pros get no page (scripts/public-pros.mjs). The generator
+    writes this page at their address with the booknstyle:page "not-found"
+    marker, and the page then says "We couldn't find that pro" without
+    asking the database.
+  - Before launch (STORE_LINKS empty) every view has one thing to do: the
+    gold button joins the waitlist, tagged with who sent the visitor
+    (utm_source=pro_link and the pro's handle, or app_site). On launch day
+    web/launch/apply.mjs fills STORE_LINKS: a pro's page then says "Book with
+    <name>", which also copies their handle for sign-up, and the store badges
+    come alive. iPhone first (no Google Play link yet): Android phones keep
+    the waitlist button, with words that say Android is coming.
+  - The look and the fonts come from this site (/assets/editorial.css and
+    /assets/webfonts/), like every other page here, instead of Google Fonts:
+    a quicker first view on cellular, and the two Bodoni files are preloaded
+    so the headline doesn't jump when the font arrives.
+  - A view fades in when it's ready instead of switching hard (not with the
+    phone's Reduce Motion setting on).
+  Shops (Shops plan 1.3, L.1 item 7; migration 119): a handle is a pro's
+  or a shop's, never both (116). When get_pro_invite_card finds no pro, the
+  page asks get_shop_page, and a shop's link shows the shop: its logo, type,
+  city, menu, team, hours, policy and where it is. Every price is the
+  all-in figure (a visitor's state is unknown; owner, Oct 30 2026), the
+  range across the team pros who offer a service, with "includes $1.99
+  booking fee" under it, as on a pro's page. A team pro's page says "Works
+  at <Shop>" (get_pro_invite_card's "shop", 119). While shops are switched
+  off, or before 119, both answer nothing and the page is as before. The
+  words: scripts/shop-pages.mjs and lib/shopText (checked by
+  scripts/tests/shops-site.test.ts).
+  A team pro's own link at the shop (migration 153):
+  /book/<shop handle>/<pro handle>. The page asks get_shop_page for the shop
+  and shows that pro: their photo, "Works at <Shop>", their About me, only
+  their services at the shop at their own all-in price, then the shop's
+  hours, policy and address, and "Book with <name>". An old pro handle is
+  asked of resolve_handle once. A pro who isn't on the bookable team any
+  more, or a paused shop, shows the shop's own page with one calm line. The
+  shop's page shows About the shop at the top and each team pro's About me
+  under their name, and each team pro's name links to their shop link.
+  The rules for this page: no full-screen spinner, no competitor names, and
+  it must not link to the billing page (scripts/billing-guard.mjs).
 -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..500;1,6..96,400..500&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<link rel="preload" href="/assets/webfonts/bodoni-moda-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/webfonts/bodoni-moda-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/editorial.css">
 <style>
-  /* The same "Editorial Luxe" look as booknstyle.com and its waitlist (web/site/styles.css):
-     ink ground, navy card with a champagne hairline, Bodoni Moda headlines, Inter text,
-     the champagne gradient button. Dark only, like the website. */
-  :root {
-    --ink-0: #0A0B11; --navy: #16182B; --navy-2: #1D2038;
-    --text: #F5F4EE; --text-2: rgba(245, 244, 238, .76); --text-3: rgba(245, 244, 238, .56);
-    --champ: #C8956A; --champ-l: #DFB990; --ink-text: #16182B;
-    --line: rgba(223, 185, 144, .24); --line-soft: rgba(245, 244, 238, .09);
-    --grad-gold: linear-gradient(135deg, #EACBA5 0%, #D7A97E 38%, #C8956A 62%, #B5825A 100%);
-    --grad-gold-text: linear-gradient(100deg, #F0D3AE 0%, #DFB990 35%, #C8956A 70%, #E7C59D 100%);
-    --serif: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
-    --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    color-scheme: dark;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; }
-  h1, p, ul { margin: 0; }
-  body {
-    min-height: 100vh; min-height: 100dvh; position: relative; overflow-x: hidden;
-    background: var(--ink-0); color: var(--text);
-    font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-  }
-  /* a soft champagne light behind the card, and the website's film grain */
-  body::before {
-    content: ""; position: fixed; inset: -20% -40% auto; height: 80vh; pointer-events: none;
-    background: radial-gradient(closest-side, rgba(200, 149, 106, .16), rgba(200, 149, 106, 0));
-  }
-  body::after {
-    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .06; mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-  ::selection { background: rgba(200, 149, 106, .38); color: #fff; }
-  :focus-visible { outline: 2px solid var(--champ-l); outline-offset: 3px; border-radius: 6px; }
-
-  .top { position: relative; z-index: 1; padding: calc(34px + env(safe-area-inset-top, 0px)) 16px 0; text-align: center; }
-  .brand { display: inline-flex; flex-direction: column; align-items: center; text-decoration: none; color: inherit; }
-  .brand img { width: 50px; height: auto; filter: drop-shadow(0 5px 10px rgba(0, 0, 0, .5)); }
-  .brand span { margin-top: 12px; font-size: 12px; font-weight: 600; letter-spacing: .42em; margin-right: -.42em; }
-  .brand i { display: block; width: 72px; height: 1px; margin-top: 12px; background: linear-gradient(90deg, rgba(200,149,106,0), var(--champ), rgba(200,149,106,0)); }
-
-  main { position: relative; z-index: 1; max-width: 480px; margin: 30px auto 0; padding: 0 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
-  .card {
-    background: linear-gradient(180deg, rgba(29, 32, 56, .9), rgba(22, 24, 43, .96));
-    border: 1px solid var(--line); border-radius: 28px;
-    padding: 36px 24px 30px; box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .7);
-  }
-  .center { text-align: center; }
-  .eyebrow {
-    display: inline-flex; align-items: center; gap: 12px; margin: 0 0 18px;
-    font-size: 12px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--champ-l);
-  }
-  .eyebrow::before, .eyebrow::after { content: ""; width: 26px; height: 1px; background: currentColor; opacity: .55; }
+  /* Only what this page has. The rest is /assets/editorial.css. */
   .avatar {
     width: 112px; height: 112px; border-radius: 50%; margin: 0 auto 20px; display: block;
     object-fit: cover; background: var(--navy-2);
@@ -103,15 +95,6 @@
     display: flex; align-items: center; justify-content: center;
     font-family: var(--serif); font-size: 42px; font-weight: 500; color: var(--champ-l);
   }
-  h1 {
-    font-family: var(--serif); font-weight: 400; font-size: 36px; line-height: 1.08;
-    letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere;
-  }
-  h1 em {
-    font-style: italic; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text;
-    color: transparent; padding-right: .06em;
-  }
-  .sub { color: var(--text-2); margin: 12px auto 0; font-size: 16px; max-width: 30em; text-wrap: pretty; }
   #pro .sub { margin-top: 6px; font-size: 15px; color: var(--text-3); }
   #pro .sub:first-of-type { margin-top: 10px; }
   .services { list-style: none; margin: 28px 0 0; padding: 0; border-top: 1px solid var(--line-soft); }
@@ -121,58 +104,66 @@
   }
   .svc-name { font-weight: 500; }
   .svc-dur { display: block; color: var(--text-3); font-size: 13px; font-weight: 400; }
-  .svc-price { font-weight: 600; white-space: nowrap; color: var(--champ-l); }
-  .steps { margin: 26px 0 0; padding: 20px 18px; border-radius: 20px; background: rgba(200, 149, 106, .07); border: 1px solid var(--line-soft); }
-  .steps p { margin: 0; font-size: 15px; color: var(--text-2); }
-  .handle {
-    display: inline-block; font-weight: 600; color: var(--text);
-    background: rgba(10, 11, 17, .6); border: 1px solid var(--line); border-radius: 8px; padding: 0 8px;
-  }
-  .copy {
-    margin-top: 14px; appearance: none; border: 0; background: transparent; cursor: pointer;
-    box-shadow: inset 0 0 0 1px var(--line); color: var(--champ-l);
-    font: 600 14px var(--sans); border-radius: 999px; padding: 9px 18px;
-  }
-  .copy:hover { box-shadow: inset 0 0 0 1px var(--champ-l); }
-  .stores { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 28px; }
-  .stores a { display: block; line-height: 0; }
-  .stores .apple img { height: 52px; width: auto; }
-  /* Google's badge carries its own padding, so it's drawn larger to match. */
-  .stores .google img { height: 77px; width: auto; margin: -12px 0; }
-  /* Before launch: the website's faded "soon" badges, not links */
-  .stores span { display: block; line-height: 0; opacity: .55; filter: grayscale(.2); }
+  .svc-price { font-weight: 600; white-space: nowrap; color: var(--champ-l); text-align: right; }
+  .svc-fee { display: block; color: var(--text-3); font-size: 12px; font-weight: 400; }
+  .state-note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: rgba(200, 149, 106, .10); border: 1px solid var(--line-soft); font-size: 15px; color: var(--text-2); }
+
+  /* The one gold button, and the quiet line under it */
+  .cta { margin-top: 28px; text-align: center; }
+  #pro .cta .btn { width: 100%; }
+  .cta .note { margin: 14px auto 0; max-width: 30em; font-size: 14px; color: var(--text-3); text-wrap: pretty; overflow-wrap: anywhere; }
+  .note .handle { font-size: 13px; }
+
+  /* The stores. Before launch: the website's faded "soon" badges, not links */
   .soon { margin: 28px 0 0; text-align: center; color: var(--text-3); font-size: 13px; font-weight: 500; }
   .soon:not([hidden]) + .stores { margin-top: 12px; }
+  .stores span { opacity: .55; filter: grayscale(.2); }
   .perks { color: var(--text-3); font-size: 14px; margin: 22px 0 0; text-align: center; }
-  /* A held waitlist name: the website's gold button. */
-  .join {
-    display: inline-flex; align-items: center; justify-content: center; gap: 10px; margin-top: 28px;
-    min-height: 56px; padding: 0 30px; border-radius: 999px; text-decoration: none;
-    background: var(--grad-gold); color: var(--ink-text); font-weight: 600; font-size: 16px; letter-spacing: .01em;
-    box-shadow: 0 10px 30px -12px rgba(200, 149, 106, .65), inset 0 1px 0 rgba(255, 255, 255, .35);
-    transition: transform .5s cubic-bezier(.16, 1, .3, 1), box-shadow .5s cubic-bezier(.16, 1, .3, 1);
-  }
-  .join svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .join:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -14px rgba(200, 149, 106, .8), inset 0 1px 0 rgba(255, 255, 255, .4); }
-  .note { margin-top: 16px; font-size: 13px; color: var(--text-3); }
+
   /* While the page asks who the link belongs to: a quiet placeholder of the card, no spinner */
   .loading { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 6px 0 4px; }
   .ph { background: rgba(245, 244, 238, .07); border-radius: 999px; }
   .ph--round { width: 112px; height: 112px; border-radius: 50%; margin-bottom: 6px; }
   .ph--title { width: 62%; height: 30px; }
   .ph--line { width: 44%; height: 14px; }
-  footer { text-align: center; color: var(--text-3); font-size: 12px; margin-top: 28px; }
-  footer a { color: inherit; text-decoration: none; }
-  footer a:hover { color: var(--champ-l); }
-  [hidden] { display: none !important; }
-  @media (min-width: 560px) {
-    main { margin-top: 40px; }
-    .card { padding: 44px 40px 36px; }
-    h1 { font-size: 42px; }
+
+  /* A team pro's shop, and a shop's own page */
+  #pro .sub a, .team a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  .shop-cover { display: block; width: calc(100% + 48px); height: 150px; margin: -36px -24px 0; border-radius: 27px 27px 0 0; object-fit: cover; background: var(--navy-2); }
+  .shop-cover + .center { margin-top: -56px; }
+  #shop .sub { margin-top: 6px; font-size: 15px; color: var(--text-3); }
+  #shop .sub:first-of-type { margin-top: 10px; }
+  .shop-h { margin: 30px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--champ-l); }
+  .shop-h + .services { margin-top: 10px; }
+  .svc-desc { display: block; color: var(--text-3); font-size: 13px; font-weight: 400; margin-top: 2px; }
+  .team { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line-soft); }
+  .team li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+  .team .avatar { width: 48px; height: 48px; margin: 0; flex: none; box-shadow: 0 0 0 1.5px var(--ink-0), 0 0 0 2.5px var(--champ); }
+  .team .initials { font-size: 19px; }
+  .team-name { font-weight: 500; }
+  .team-line { display: block; color: var(--text-3); font-size: 13px; }
+  .hours { list-style: none; margin: 10px 0 0; padding: 0; font-size: 15px; }
+  .hours li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; color: var(--text-2); }
+  .hours li span:last-child { color: var(--text); text-align: right; }
+  .shop-p { margin: 10px 0 0; font-size: 15px; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+  .shop-p.small { font-size: 13px; color: var(--text-3); }
+  .team-about { display: block; margin-top: 3px; color: var(--text-2); font-size: 13px; white-space: pre-line; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #shop-pro-at a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+
+  /* Each view fades in once it's ready (R25) */
+  .view, .soon, .stores, .perks { animation: rise .55s var(--ease-out) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .view, .soon, .stores, .perks { animation: none; }
   }
   /* Very narrow windows (a phone zoomed to 200% and up): slimmer margins,
      and the headline, eyebrow, buttons and badges shrink to fit, so nothing
-     runs off the side or breaks inside a word. No change at 150% zoom or wider. */
+     runs off the side or breaks inside a word, and a long service name lets
+     its price move to the next line. No change at 150% zoom or wider. Live
+     since Nov 12 2026 (booknstyle-links ae62c94 and 18953a8, made in the
+     published repo only), here in this page's look (.card .btn, as in
+     book/app.html), with the shop page's cover photo kept inside the card. */
   @media (max-width: 239px) {
     .top { padding-left: 8px; padding-right: 8px; }
     main { padding-left: 12px; padding-right: 12px; }
@@ -180,10 +171,11 @@
     .eyebrow { max-width: 100%; gap: 8px; letter-spacing: .16em; text-wrap: balance; }
     .eyebrow::before, .eyebrow::after { flex: 0 1 14px; min-width: 0; }
     h1 { font-size: 13vw; }
-    .join, .copy { max-width: 100%; }
+    .card .btn { max-width: 100%; padding: 6px 12px; font-size: 15px; }
+    .card .btn svg { display: none; }
     .services li { flex-wrap: wrap; row-gap: 2px; }
-    .join { padding: 6px 12px; font-size: 15px; }
-    .join svg { display: none; }
+    .hours li { flex-wrap: wrap; row-gap: 0; }
+    .shop-cover { width: calc(100% + 24px); margin: -36px -12px 0; }
     .stores > * { max-width: 100%; }
     .stores img { max-width: 100%; }
     .stores .apple img { height: auto; width: min(156px, calc((100vw - 50px) * .784)); }
@@ -197,9 +189,9 @@
     .eyebrow::before, .eyebrow::after { display: none; }
     .avatar { width: 84px; height: 84px; }
     .initials { font-size: 32px; }
-    .join { padding: 6px 8px; font-size: 14px; }
-    .copy { width: 100%; padding: 9px 8px; }
-    .steps { padding: 16px 10px; }
+    .card .btn { padding: 6px 8px; font-size: 14px; }
+    .svc-price, .svc-fee { white-space: normal; }
+    .shop-cover { width: calc(100% + 16px); margin: -36px -8px 0; border-radius: 21px 21px 0 0; }
     .stores .apple img { width: min(156px, calc((100vw - 30px) * .784)); }
     .stores .google img { width: min(199px, calc(100vw - 30px)); margin: max(-12px, calc((100vw - 30px) * -.06)) 0; }
   }
@@ -209,7 +201,7 @@
   <header class="top">
     <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
       <img src="/img/mark.png" alt="">
-      <span>BOOKNSTYLE</span>
+      <span>BookNStyle</span>
       <i></i>
     </a>
   </header>
@@ -221,30 +213,67 @@
       </div>
 
       <!-- A pro's invite -->
-      <div id="pro" hidden>
+      <div id="pro" class="view" hidden>
         <div class="center">
-          <p class="eyebrow">You're invited</p>
+          <p class="eyebrow" id="pro-eyebrow">You're invited</p>
           <div id="avatar-slot"></div>
           <h1 id="pro-name"></h1>
           <p class="sub" id="pro-business" hidden></p>
+          <p class="sub" id="pro-shop" hidden></p>
           <p class="sub" id="pro-location" hidden></p>
           <p class="sub" id="pro-license" hidden></p>
         </div>
         <ul class="services" id="services" hidden></ul>
-        <div class="steps center">
-          <p id="handle-line"></p>
-          <button class="copy" id="copy" type="button">Copy handle</button>
+        <p class="state-note center" id="pro-state-note" role="status" hidden></p>
+        <div class="cta">
+          <a class="btn btn--gold" id="pro-book" href="https://booknstyle.com/waitlist/?role=client"><span id="pro-book-label">Join the list</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <p class="note" id="pro-note" role="status"></p>
+        </div>
+      </div>
+
+      <!-- A shop's page (119): filled in by showShop below -->
+      <div id="shop" class="view" hidden>
+        <div class="center">
+          <div id="shop-logo-slot"></div>
+          <p class="eyebrow" id="shop-eyebrow">Shop</p>
+          <h1 id="shop-name"></h1>
+          <p class="sub" id="shop-pro-at" hidden></p>
+          <p class="sub" id="shop-location" hidden></p>
+          <p class="sub" id="shop-pro-license" hidden></p>
+          <p class="sub" id="shop-team-count" hidden></p>
+        </div>
+        <p class="state-note center" id="shop-state-note" role="status" hidden></p>
+        <h2 class="shop-h" id="shop-about-title" hidden>About the shop</h2>
+        <p class="shop-p" id="shop-about" hidden></p>
+        <h2 class="shop-h" id="shop-menu-title" hidden>Services</h2>
+        <ul class="services" id="shop-menu" hidden></ul>
+        <h2 class="shop-h" id="shop-team-title" hidden>The team</h2>
+        <ul class="team" id="shop-team" hidden></ul>
+        <h2 class="shop-h">Hours</h2>
+        <ul class="hours" id="shop-hours"></ul>
+        <h2 class="shop-h">Shop policy</h2>
+        <div id="shop-policy"></div>
+        <h2 class="shop-h">Where</h2>
+        <p class="shop-p" id="shop-address"></p>
+        <p class="shop-p small" id="shop-license" hidden></p>
+        <div class="cta">
+          <a class="btn btn--gold" id="shop-book" href="https://booknstyle.com/waitlist/?role=client"><span id="shop-book-label">Join the list</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <p class="note" id="shop-note" role="status"></p>
         </div>
       </div>
 
       <!-- No handle, one we don't know, or a name held on the waitlist -->
-      <div id="generic" class="center" hidden>
+      <div id="generic" class="view center" hidden>
         <p class="eyebrow" id="generic-eyebrow">Launching soon</p>
-        <h1 id="generic-title">Book beauty pros <em>near you</em></h1>
+        <h1 id="generic-title">Book the beauty pros <em>near you.</em></h1>
         <p class="sub" id="generic-sub">Hair, nails, barbers, lashes and more, across the US. Join the list and we'll email you the day BookNStyle launches.</p>
-        <a class="join" id="held-join" href="https://booknstyle.com/waitlist/?role=client&amp;utm_source=app_site" hidden>Join the list
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-        <p class="note" id="held-note" hidden>Launching soon across the US.</p>
+        <div class="cta">
+          <a class="btn btn--gold" id="generic-btn" href="https://booknstyle.com/waitlist/?role=client&amp;utm_source=app_site"><span id="generic-btn-label">Join the list</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <p class="note" id="generic-note" hidden>Launching soon across the US.</p>
+        </div>
       </div>
 
       <p class="soon" id="soon" hidden>Coming soon on iPhone and Android</p>
@@ -262,6 +291,7 @@
     <footer>
       <a href="https://legal.booknstyle.com/terms/">Terms</a> ·
       <a href="https://legal.booknstyle.com/privacy/">Privacy</a> ·
+      <a href="https://legal.booknstyle.com/support/">Support</a> ·
       © BookNStyle LLC
     </footer>
   </main>
@@ -270,10 +300,11 @@
 (function () {
   'use strict';
 
-  // STORE LINKS: empty until the apps are live; fill both on launch day
-  // (RUNBOOK step 8), the same two URLs as join/ and get/. Empty: the
-  // badges are faded images under "Coming soon" and the page offers the
-  // waitlist. Filled: the page is as before, with the badges as links.
+  // STORE LINKS: written by web/launch/apply.mjs from web/launch/launch.json
+  // (never by hand), together with join/, get/, book/app.html and
+  // web/site/main.js. Empty: every gold button joins the waitlist and the
+  // badges are faded images under "Coming soon". The App Store link alone
+  // means the iPhone app is out and Android follows later.
   var STORE_LINKS = {
     appStore: 'https://apps.apple.com/app/id6813224710',
     googlePlay: 'https://play.google.com/store/apps/details?id=com.booknstyle.app'
@@ -281,8 +312,12 @@
 
   var SUPABASE_URL = 'https://ebrxekhmlxlccuvcwiwb.supabase.co';
   var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Vc4MPxSdXx1FmL3562bLUQ_A_KwQeVe';
+  var WAITLIST = 'https://booknstyle.com/waitlist/';
   // Same rule as the app and the database.
   var HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+  // Profile photos are shown only from BookNStyle's own storage (where the
+  // app uploads them); any other address shows the pro's initials.
+  var PHOTO_PREFIX = SUPABASE_URL + '/storage/v1/object/public/';
 
   function $(id) { return document.getElementById(id); }
   function show(id) { $(id).hidden = false; }
@@ -292,14 +327,36 @@
     var url = String(STORE_LINKS[key] || '').trim();
     return /^https:\/\//i.test(url) ? url : '';
   }
-  var LIVE = !!(storeLink('appStore') && storeLink('googlePlay'));
 
-  // Put the store for this phone first; the badges become links once live.
-  var STORE_LABELS = { appStore: 'Download on the App Store', googlePlay: 'Get it on Google Play' };
   var ua = navigator.userAgent || '';
-  if (/android/i.test(ua)) {
-    $('stores').insertBefore($('google'), $('apple'));
-  }
+  var isAndroid = /android/i.test(ua);
+  // iPadOS Safari says "Macintosh"; a touch screen tells it apart from a Mac.
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+
+  // The iPhone app is out but Google Play isn't yet (launch.json "android":
+  // false). An Android phone then gets the waitlist, as before launch, with
+  // words that say Android is coming; everyone else gets the live page.
+  var ANDROID_LATER = !!storeLink('appStore') && !storeLink('googlePlay');
+  var LIVE = !!storeLink('appStore') && !(isAndroid && ANDROID_LATER);
+  var SOON = ANDROID_LATER
+    ? {
+      eyebrow: 'Coming soon to Android',
+      day: 'the day BookNStyle comes to Android',
+      line: 'BookNStyle is on iPhone now, and Android is coming soon.',
+      badges: 'On iPhone now. Coming soon to Android.'
+    }
+    : {
+      eyebrow: 'Launching soon',
+      day: 'the day BookNStyle launches',
+      line: 'Launching soon across the US.',
+      badges: 'Coming soon on iPhone and Android'
+    };
+  // The store for this phone; '' on a computer.
+  var phoneStore = isIOS ? storeLink('appStore') : isAndroid ? storeLink('googlePlay') : '';
+
+  // ---- Store badges: the store for this phone first; links once live ----
+  var STORE_LABELS = { appStore: 'Download on the App Store', googlePlay: 'Get it on Google Play' };
+  if (isAndroid) $('stores').insertBefore($('google'), $('apple'));
   var badges = $('stores').querySelectorAll('[data-store]');
   for (var b = 0; b < badges.length; b++) {
     var badge = badges[b];
@@ -311,9 +368,14 @@
     a.id = badge.id;
     a.href = url;
     a.rel = 'noopener';
+    a.setAttribute('aria-label', STORE_LABELS[key]);
     var img = badge.querySelector('img');
-    if (img) { img.alt = STORE_LABELS[key]; a.appendChild(img); }
+    if (img) a.appendChild(img);
     badge.parentNode.replaceChild(a, badge);
+  }
+
+  function waitlistUrl(params) {
+    return WAITLIST + '?' + new URLSearchParams(params).toString();
   }
 
   function price(cents) {
@@ -332,38 +394,57 @@
     return name.split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase() || 'B';
   }
 
+  // The name on the button: without a credential after a comma ("Erin
+  // Callahan, LE"), and just the first word when it's long.
+  function buttonName(name) {
+    var n = String(name).split(',')[0].replace(/\s+/g, ' ').trim() || String(name).trim();
+    return n.length > 22 ? n.split(' ')[0] : n;
+  }
+
   function finish() {
     hide('loading');
-    if (!LIVE) show('soon');
+    if (!LIVE || ANDROID_LATER) {
+      $('soon').textContent = SOON.badges;
+      show('soon');
+    }
     show('stores');
     show('perks');
   }
 
-  // Before launch: the waitlist button (utm_source=app_site, set in the
-  // HTML). Once live: the store badges below, as before.
   function showGeneric(notFound) {
+    var btn = $('generic-btn');
     if (LIVE) {
       $('generic-eyebrow').textContent = 'BookNStyle';
       $('generic-sub').textContent = 'Hair, nails, barbers, lashes and more. Book in a few taps.';
+      $('generic-btn-label').textContent = 'Get the app';
+      // On a computer the badges below are the way in.
+      if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.hidden = true;
     } else {
-      show('held-join');
+      $('generic-eyebrow').textContent = SOON.eyebrow;
+      $('generic-sub').textContent = "Hair, nails, barbers, lashes and more, across the US. Join the list and we'll email you " + SOON.day + '.';
+      $('generic-btn-label').textContent = 'Join the list';
     }
     if (notFound) {
       $('generic-eyebrow').textContent = 'Link not found';
       $('generic-title').textContent = "We couldn't find that pro";
       $('generic-sub').textContent = LIVE
         ? 'Check the link with your pro, or get the app and search for them.'
-        : "Check the link with your pro, or join the list and we'll email you the day BookNStyle launches.";
+        : "Check the link with your pro, or join the list and we'll email you " + SOON.day + '.';
     }
     show('generic');
     finish();
   }
 
   // A pro on the waitlist holds this name (055): they haven't signed up in
-  // the app yet, so there's no card. Say so. Before launch: send their
-  // clients to the waitlist (the name rides along as utm_campaign). After
-  // launch: offer the app instead.
+  // the app yet, so there's no card. Say so, and send their clients to the
+  // waitlist (after launch that page says "Get the app"). The name rides
+  // along as utm_campaign, so sign-ups show which pro's link brought them,
+  // and before launch the pro hears that a client is waiting (066; those
+  // emails stop at launch, so the live line promises nothing about the pro,
+  // and no email either: nothing tells a client when a held pro joins).
   function showHeld(handle) {
+    document.title = '@' + handle + ' is coming to BookNStyle';
+    $('generic-eyebrow').textContent = 'Coming soon';
     // "@handle" in the champagne italic, the rest plain (built as text, never as HTML)
     var title = $('generic-title');
     title.textContent = '';
@@ -371,40 +452,73 @@
     em.textContent = '@' + handle;
     title.appendChild(em);
     if (LIVE) {
-      // After launch (Nov 24 2026): the pro hasn't finished signing up in the
-      // app yet. Offer the app, not the waitlist.
+      // After launch (live since Nov 24 2026, booknstyle-links 89e3df3, made
+      // in the published repo only): the pro hasn't finished signing up in
+      // the app yet. Offer the app, not the waitlist, the same way as
+      // showGeneric (the store for this phone; on a computer the badges).
       document.title = '@' + handle + ' is joining BookNStyle';
       $('generic-eyebrow').textContent = 'Not booking yet';
       title.appendChild(document.createTextNode(' is joining BookNStyle'));
       $('generic-sub').textContent = 'Their booking link is saved for them. Get the app to book pros near you today.';
+      $('generic-btn-label').textContent = 'Get the app';
+      var heldBtn = $('generic-btn');
+      if (phoneStore) { heldBtn.href = phoneStore; heldBtn.rel = 'noopener'; } else heldBtn.hidden = true;
+      if (ANDROID_LATER) { $('generic-note').textContent = SOON.line; show('generic-note'); }
       show('generic');
       finish();
       return;
     }
-    document.title = '@' + handle + ' is coming to BookNStyle';
-    $('generic-eyebrow').textContent = 'Coming soon';
     title.appendChild(document.createTextNode(' is coming to BookNStyle'));
-    $('generic-sub').textContent = "Their booking link is claimed. Join the list and we'll email you the day BookNStyle launches.";
-    $('held-join').href = 'https://booknstyle.com/waitlist/?role=client&utm_source=pro_link&utm_campaign=' + encodeURIComponent(handle);
-    show('held-join');
-    show('held-note');
+    $('generic-sub').textContent = "Their booking link is claimed. Join the list and we'll email you " + SOON.day + '.';
+    $('generic-btn-label').textContent = 'Join the list';
+    $('generic-btn').href = waitlistUrl({ role: 'client', utm_source: 'pro_link', utm_campaign: handle });
+    $('generic-note').textContent = SOON.line;
+    if (!LIVE || ANDROID_LATER) show('generic-note');
     show('generic');
     hide('loading');
   }
 
-  function showPro(card, handle) {
+  // "When you sign up, enter @handle to connect with <name>." (built as
+  // text, never as HTML), or after a tap "@handle copied. Paste it ..."
+  function handleLine(note, before, tag, after) {
+    while (note.firstChild) note.removeChild(note.firstChild);
+    if (before) note.appendChild(document.createTextNode(before));
+    var h = document.createElement('span');
+    h.className = 'handle';
+    h.textContent = tag;
+    note.appendChild(h);
+    note.appendChild(document.createTextNode(after));
+  }
+
+  // The pro's state (migration 085, get_pro_state_display): "Coming soon to
+  // <State>" when their state isn't open yet, and all-in prices
+  // ("$51.99, includes $1.99 booking fee"). Anyone can open this page, so we
+  // can't tell where the visitor lives, and the owner's rule (Oct 30 2026)
+  // is that an unknown client sees the all-in price: the function answers
+  // all_in true for every pro. 'not_ready' (migration 086): the pro can't
+  // take bookings yet (a check isn't finished); the page never says why.
+  // Null (lookup failed, or before 085): no state notice, and prices stay
+  // all-in with the app's booking fee (the same unknown-means-all-in rule;
+  // the app's lib/fees.ts PLATFORM_FEE_CENTS).
+  var FALLBACK_FEE_CENTS = 199;
+  function showPro(card, handle, display) {
     var name = card.name || handle;
+    var allIn = display ? !!display.all_in : true;
+    var fee = display
+      ? (display.booking_fee_cents > 0 ? display.booking_fee_cents : 0)
+      : FALLBACK_FEE_CENTS;
     document.title = 'Book with ' + name + ' on BookNStyle';
+    var current = card.handle && HANDLE_PATTERN.test(card.handle) ? card.handle : handle;
 
     // An old link: the pro changed their handle, and the old one keeps
     // working for 90 days (migration 040). Show the current link in the
     // address bar, so a link copied from here is the new one.
-    if (card.handle && card.handle !== handle && HANDLE_PATTERN.test(card.handle) && history.replaceState) {
-      try { history.replaceState(null, '', '/book/' + card.handle); } catch (e) { /* keep the old address */ }
+    if (current !== handle && history.replaceState) {
+      try { history.replaceState(null, '', '/book/' + current); } catch (e) { /* keep the old address */ }
     }
 
     var slot = $('avatar-slot');
-    if (card.avatar_url && /^https:\/\//i.test(card.avatar_url)) {
+    if (typeof card.avatar_url === 'string' && card.avatar_url.indexOf(PHOTO_PREFIX) === 0 && !/[\s"'<>\\]|\.\./.test(card.avatar_url)) {
       var img = document.createElement('img');
       img.className = 'avatar';
       img.alt = '';
@@ -419,6 +533,19 @@
     if (card.business_name && card.business_name !== name) {
       $('pro-business').textContent = card.business_name;
       show('pro-business');
+    }
+    // A team pro (119): "Works at <Shop>", a link to the shop's page. Only
+    // while shops are open: get_pro_invite_card answers no "shop" before.
+    if (card.shop && typeof card.shop.name === 'string' && card.shop.name.trim() && HANDLE_PATTERN.test(card.shop.handle || '')) {
+      var works = $('pro-shop');
+      var parts = SHOP_WORDS.worksAt.split('{shopName}');
+      var link = document.createElement('a');
+      link.href = '/book/' + card.shop.handle;
+      link.textContent = card.shop.name.trim();
+      works.appendChild(document.createTextNode(parts[0]));
+      works.appendChild(link);
+      if (parts[1]) works.appendChild(document.createTextNode(parts[1]));
+      show('pro-shop');
     }
     var place = [card.city, card.state].filter(Boolean).join(', ');
     if (place) {
@@ -449,36 +576,432 @@
       }
       var right = document.createElement('span');
       right.className = 'svc-price';
-      right.textContent = price(s.price_cents);
+      right.textContent = price(s.price_cents + (allIn ? fee : 0));
+      if (allIn && fee) {
+        var inc = document.createElement('span');
+        inc.className = 'svc-fee';
+        inc.textContent = 'includes ' + price(fee) + ' booking fee';
+        right.appendChild(inc);
+      }
       li.appendChild(left);
       li.appendChild(right);
       list.appendChild(li);
     });
     if (list.children.length) show('services');
 
-    // "When you sign up, enter handle <handle> so we connect you with <name>"
-    var line = $('handle-line');
-    line.appendChild(document.createTextNode('When you sign up, enter handle '));
-    var h = document.createElement('span');
-    h.className = 'handle';
-    h.textContent = card.handle || handle;
-    line.appendChild(h);
-    line.appendChild(document.createTextNode(' so we connect you with ' + name + '.'));
+    // Not bookable yet: says so in its own box, once launched. Before launch
+    // nobody can book anyone yet, so the page stays as it is below.
+    var notOpen = !!(LIVE && display && display.status && display.status !== 'open' && display.state_name);
+    if (notOpen) {
+      var soon = display.status === 'coming_soon';
+      var notReady = display.status === 'not_ready';
+      if (soon) document.title = name + ' is coming soon to BookNStyle';
+      else if (notReady) document.title = name + ' on BookNStyle';
+      $('pro-eyebrow').textContent = soon
+        ? 'Coming soon to ' + display.state_name
+        : notReady ? 'Not taking bookings yet' : 'Not taking bookings right now';
+      $('pro-state-note').textContent = soon
+        ? name + " can't take bookings until BookNStyle opens in " + display.state_name + '. Get the app and tap Notify me on their page, and we\'ll tell you when they can.'
+        : notReady
+          ? name + " can't take bookings yet. Get the app and tap Notify me on their page, and we'll tell you when they can."
+          : display.status === 'category_hidden'
+          ? 'These bookings aren\'t offered on BookNStyle in ' + display.state_name + ' yet.'
+          : 'BookNStyle isn\'t taking bookings in ' + display.state_name + ' right now.';
+      show('pro-state-note');
+    }
 
-    var copy = $('copy');
-    if (navigator.clipboard && window.isSecureContext) {
-      copy.onclick = function () {
-        navigator.clipboard.writeText(card.handle || handle).then(function () {
-          copy.textContent = 'Copied';
-          setTimeout(function () { copy.textContent = 'Copy handle'; }, 2000);
-        });
-      };
+    var who = buttonName(name);
+    var tag = '@' + current;
+    var btn = $('pro-book');
+    var note = $('pro-note');
+    if (!LIVE) {
+      // Before launch: join the waitlist, tagged with this pro's link.
+      btn.href = waitlistUrl({ role: 'client', utm_source: 'pro_link', utm_campaign: current });
+      note.textContent = SOON.line + " Join the list and we'll email you the day you can book " + who + '.';
     } else {
-      copy.hidden = true;
+      // Launched: "Book with <name>" opens the store for this phone (on a
+      // computer, the badges below) and copies the handle for sign-up,
+      // which is how the app connects the client with this pro.
+      // Not bookable yet: the same button gets the app, where Notify me is.
+      $('pro-book-label').textContent = notOpen ? 'Get the app' : 'Book with ' + who;
+      if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.href = '#stores';
+      handleLine(note, 'When you sign up, enter ', tag, ' to connect with ' + who + '.');
+      if (navigator.clipboard && window.isSecureContext) {
+        btn.addEventListener('click', function (e) {
+          // The copy starts inside the tap, as browsers require. The store
+          // opens a moment later, once the "copied" line has been seen (at
+          // most 2.5 seconds, even if the copy never answers).
+          var go = btn.getAttribute('href');
+          var store = /^https:\/\//i.test(go);
+          var gone = false;
+          function leave() { if (store && !gone) { gone = true; location.href = go; } }
+          if (store) e.preventDefault();
+          navigator.clipboard.writeText(tag).then(function () {
+            handleLine(note, '', tag, ' copied. Paste it when you sign up to connect with ' + who + '.');
+            setTimeout(leave, 1200);
+          }, leave);
+          setTimeout(leave, 2500);
+        });
+      }
     }
 
     show('pro');
     finish();
+  }
+
+  // ---- A shop's page (Shops plan 1.3, migration 119) ----
+  // From here to "end of the shop words": the same words and prices as
+  // scripts/shop-pages.mjs and lib/shopText (scripts/tests/shops-site.test.ts
+  // runs this block and compares).
+  // The booking fee (lib/fees.ts PLATFORM_FEE_CENTS; 085 gives a pro's page
+  // the same 199). A visitor's state is unknown, so every shop price here is
+  // all-in (owner, Oct 30 2026; Shops plan revision 9).
+  var BOOKING_FEE_CENTS = 199;
+  var SHOP_TYPE_LABELS = {
+    barbershop: 'Barbershop', salon: 'Hair salon', nail_salon: 'Nail salon', tattoo: 'Tattoo studio',
+    lash_brow: 'Lash and brow studio', spa: 'Spa', other: 'Something else'
+  };
+  var SHOP_WORDS = {
+    eyebrow: 'Shop',
+    menuTitle: 'Services',
+    teamTitle: 'The team',
+    notTaking: "This shop isn't taking bookings right now. Please check back soon.",
+    policyShopDefault: "This shop hasn't written its own policy, so the BookNStyle default applies. If you cancel within 24 hours of your appointment, or don't show up, {shopName} may charge a late-cancellation or no-show fee of up to the full service price, within 72 hours. Cancel within 10 minutes of booking, while the appointment is more than 1 hour away, and no late fee applies.",
+    addressHidden: 'The address is shared once you book.',
+    shopLicense: 'Shop license {number}',
+    worksAt: 'Works at {shopName}',
+    teamCount: '{count} pros',
+    teamCountOne: '1 pro',
+    closed: 'Closed',
+    hoursRange: '{open} to {close}',
+    minutes: '{minutes} min',
+    pageDepositPercent: "{shopName} takes a deposit of {percent} percent of the pro's price when you book. The rest is held on your card 48 hours before your visit and charged after it.",
+    pageDepositFlat: '{shopName} takes a deposit of {amount} when you book, or the whole price when it is lower. The rest is held on your card 48 hours before your visit and charged after it.',
+    pageDepositRefundable: 'The deposit is refunded in full if you cancel before your appointment, and kept if you don\'t show up.',
+    pageDepositKept: "The deposit isn't refunded if you cancel or don't show up.",
+    // A team pro's own link and the About texts (153; lib/shopText/links.ts and page.ts).
+    aboutShopTitle: 'About the shop',
+    aboutMeTitle: 'About {name}',
+    proOffers: "{proName}'s services",
+    proLinkGone: "This link is for a pro who isn't taking bookings at {shopName} right now. You can book with anyone on the team.",
+    proLinkPaused: "{shopName} isn't taking bookings right now, so this pro's link is paused. Please check back soon."
+  };
+  // BookNStyle's own test shops (scripts/public-pros.mjs TEST_HANDLE: demo-,
+  // test-, diag-, check<number>-): the page never asks for one, so a test
+  // shop the generator hasn't listed yet still says "couldn't find".
+  var TEST_SHOP_HANDLE = /^(?:(?:demo|test|diag)(?:-|$)|check\d+-)/;
+  var WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function fillWords(text, values) {
+    return text.replace(/\{(\w+)\}/g, function (m, k) { return Object.prototype.hasOwnProperty.call(values, k) ? String(values[k]) : m; });
+  }
+  function shopTypeLabel(key) {
+    return (key && key !== 'other' && SHOP_TYPE_LABELS[key]) || 'Shop';
+  }
+  // One figure when every pro who offers it charges the same, else the range,
+  // in the app's money format ("$46.99 to $1,250.00"; lib/shopPrices.ts
+  // menuRangeLine).
+  function rangeText(minCents, maxCents) {
+    var lo = Math.min(Number(minCents) || 0, Number(maxCents) || 0);
+    var hi = Math.max(Number(minCents) || 0, Number(maxCents) || 0);
+    return lo === hi ? usd(lo + BOOKING_FEE_CENTS) : usd(lo + BOOKING_FEE_CENTS) + ' to ' + usd(hi + BOOKING_FEE_CENTS);
+  }
+  function feeLine() { return 'includes ' + usd(BOOKING_FEE_CENTS) + ' booking fee'; }
+  // "9:00 AM" (lib/businessHours.ts formatTime).
+  function clockText(time) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(time || ''));
+    if (!m) return '';
+    var h = parseInt(m[1], 10);
+    return (h % 12 === 0 ? 12 : h % 12) + ':' + m[2] + ' ' + (h % 24 >= 12 ? 'PM' : 'AM');
+  }
+  function minutesOf(time) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(time || ''));
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : -1;
+  }
+  // The week, Sunday first (lib/shopHours.ts normalizeWeek): a day is open
+  // only with both times, closing after opening.
+  function weekLines(rows) {
+    var out = [];
+    for (var d = 0; d < 7; d++) {
+      var row = null;
+      for (var i = 0; i < (rows || []).length; i++) if (rows[i] && Number(rows[i].weekday) === d) { row = rows[i]; break; }
+      var open = row && row.is_closed !== true && minutesOf(row.open_time) >= 0 && minutesOf(row.close_time) > minutesOf(row.open_time);
+      out.push({ day: WEEKDAYS[d], text: open ? fillWords(SHOP_WORDS.hoursRange, { open: clockText(row.open_time), close: clockText(row.close_time) }) : SHOP_WORDS.closed });
+    }
+    return out;
+  }
+  // The shop's deposit rule (lib/shopDeposit.ts shopDepositPageLines), or [].
+  function depositLines(shopName, policy) {
+    var value = Math.max(0, Math.round(Number(policy && policy.deposit_value) || 0));
+    if (!value) return [];
+    var rule = policy.deposit_type === 'percent'
+      ? fillWords(SHOP_WORDS.pageDepositPercent, { shopName: shopName, percent: value })
+      : fillWords(SHOP_WORDS.pageDepositFlat, { shopName: shopName, amount: usd(value) });
+    return [rule, policy.deposit_refundable ? SHOP_WORDS.pageDepositRefundable : SHOP_WORDS.pageDepositKept];
+  }
+  // lib/money.ts formatUsd: "$20.00", "$1,250.50".
+  function usd(cents) {
+    var v = (Math.round(Number(cents) || 0) / 100).toFixed(2).split('.');
+    return '$' + v[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + v[1];
+  }
+  // ---- end of the shop words ----
+
+  // A storage path in the avatars bucket (lib/shops.ts shopPictureUrl), or
+  // one of our own storage addresses. Anything else: no picture.
+  function shopPicture(pathOrUrl) {
+    if (typeof pathOrUrl !== 'string' || !pathOrUrl) return '';
+    var url = /^https:\/\//i.test(pathOrUrl) ? pathOrUrl
+      : /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(pathOrUrl) && pathOrUrl.indexOf('//') < 0 ? PHOTO_PREFIX + 'avatars/' + pathOrUrl : '';
+    return url.indexOf(PHOTO_PREFIX) === 0 && !/[\s"'<>\\]|\.\./.test(url) ? url : '';
+  }
+
+  // Each visit shows the team in a new order, so no team pro is always
+  // first (Shops plan revision 10; the app shuffles too).
+  function shuffled(list) {
+    var a = list.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var x = a[i]; a[i] = a[j]; a[j] = x;
+    }
+    return a;
+  }
+
+  // A team pro's link (153): the pro it picks from the shop's bookable team,
+  // by their current handle, or by the id an old handle resolved to.
+  function linkedPro(team, proHandle, resolvedId) {
+    for (var i = 0; i < team.length; i++) if (team[i] && String(team[i].handle || '').toLowerCase() === proHandle) return team[i];
+    if (resolvedId) for (var j = 0; j < team.length; j++) if (team[j] && team[j].pro_id === resolvedId) return team[j];
+    return null;
+  }
+
+  function showShop(page, handle, proHandle, resolvedId) {
+    var shop = page.shop;
+    var name = String(shop.name || '').trim() || handle;
+    var current = shop.handle && HANDLE_PATTERN.test(shop.handle) ? shop.handle : handle;
+    var taking = shop.taking_bookings === true;
+    var team = Array.isArray(page.team) ? page.team : [];
+    // A team pro's own link: that pro, or the shop with one calm line.
+    var pro = proHandle && taking ? linkedPro(team, proHandle, resolvedId) : null;
+    var linkNote = !proHandle ? '' : !taking ? fillWords(SHOP_WORDS.proLinkPaused, { shopName: name })
+      : pro ? '' : fillWords(SHOP_WORDS.proLinkGone, { shopName: name });
+    var proName = pro ? String(pro.name || '').trim() || 'Pro' : '';
+    var proCurrent = pro && HANDLE_PATTERN.test(pro.handle || '') ? pro.handle : proHandle;
+    document.title = pro ? 'Book with ' + proName + ' at ' + name + ' on BookNStyle'
+      : taking ? 'Book at ' + name + ' on BookNStyle' : name + ' on BookNStyle';
+    // An old link (a shop's handle is kept 90 days after a change, 116; a
+    // pro's too, 040): the address bar shows the current one.
+    var want = '/book/' + current + (pro ? '/' + proCurrent : proHandle ? '/' + proHandle : '');
+    if (history.replaceState && location.pathname.replace(/\/$/, '') !== want) {
+      try { history.replaceState(null, '', want); } catch (e) { /* keep the old address */ }
+    }
+
+    var cover = shopPicture(shop.cover_path);
+    if (cover) {
+      var c = document.createElement('img');
+      c.className = 'shop-cover';
+      c.alt = '';
+      c.src = cover;
+      c.onerror = function () { if (c.parentNode) c.parentNode.removeChild(c); };
+      $('shop').insertBefore(c, $('shop').firstChild);
+    }
+    var logoSlot = $('shop-logo-slot');
+    var logo = pro
+      ? (typeof pro.avatar_url === 'string' && pro.avatar_url.indexOf(PHOTO_PREFIX) === 0 && !/[\s"'<>\\]|\.\./.test(pro.avatar_url) ? pro.avatar_url : '')
+      : shopPicture(shop.logo_path);
+    if (pro && !logo) {
+      logoSlot.appendChild(initialsBadge(proName));
+    } else if (logo) {
+      var img = document.createElement('img');
+      img.className = 'avatar';
+      img.alt = '';
+      img.src = logo;
+      img.onerror = function () { logoSlot.replaceChild(monogram(name), img); };
+      logoSlot.appendChild(img);
+    } else {
+      logoSlot.appendChild(monogram(name));
+    }
+
+    $('shop-eyebrow').textContent = shopTypeLabel(shop.shop_type);
+    $('shop-name').textContent = pro ? proName : name;
+    var place = [shop.city, shop.state].filter(Boolean).join(', ');
+    if (place) { $('shop-location').textContent = place; show('shop-location'); }
+    if (pro) {
+      // "Works at <Shop>", the shop's own page as the link (built as text, never as HTML).
+      var at = $('shop-pro-at');
+      var parts = SHOP_WORDS.worksAt.split('{shopName}');
+      at.appendChild(document.createTextNode(parts[0]));
+      var shopLink = document.createElement('a');
+      shopLink.href = '/book/' + current;
+      shopLink.textContent = name;
+      at.appendChild(shopLink);
+      at.appendChild(document.createTextNode(parts[1] || ''));
+      show('shop-pro-at');
+      var proLicense = cardLicenseLines({ state: shop.state, licenses: pro.licenses }).join('. ');
+      if (proLicense) { $('shop-pro-license').textContent = proLicense; show('shop-pro-license'); }
+    } else if (team.length) {
+      $('shop-team-count').textContent = team.length === 1 ? SHOP_WORDS.teamCountOne : fillWords(SHOP_WORDS.teamCount, { count: team.length });
+      show('shop-team-count');
+    }
+    if (linkNote) { $('shop-state-note').textContent = linkNote; show('shop-state-note'); }
+    else if (!taking) { $('shop-state-note').textContent = SHOP_WORDS.notTaking; show('shop-state-note'); }
+
+    // About the shop, or in a pro's view their About me (153). Text only, never HTML.
+    var about = pro ? String(pro.about || '').trim() : String(shop.about || '').trim();
+    if (about) {
+      $('shop-about-title').textContent = pro ? fillWords(SHOP_WORDS.aboutMeTitle, { name: proName }) : SHOP_WORDS.aboutShopTitle;
+      $('shop-about').textContent = about;
+      show('shop-about-title');
+      show('shop-about');
+    }
+
+    // The menu: each service at its all-in price, or the range across the
+    // pros who offer it, with the fee said under it (as a pro's page does).
+    var menu = $('shop-menu');
+    var offerOf = function (m) {
+      if (!pro) return null;
+      var list = Array.isArray(pro.offerings) ? pro.offerings : [];
+      for (var i = 0; i < list.length; i++) if (list[i] && list[i].shop_service_id === m.shop_service_id) return list[i];
+      return null;
+    };
+    if (pro) $('shop-menu-title').textContent = fillWords(SHOP_WORDS.proOffers, { proName: proName });
+    (Array.isArray(page.menu) ? page.menu : []).forEach(function (m) {
+      if (!m || !String(m.name || '').trim()) return;
+      var own = offerOf(m);
+      if (pro && !own) return;
+      var li = document.createElement('li');
+      var left = document.createElement('span');
+      left.className = 'svc-name';
+      left.textContent = m.name;
+      var dur = duration(m.duration_minutes);
+      if (dur) {
+        var d = document.createElement('span');
+        d.className = 'svc-dur';
+        d.textContent = dur;
+        left.appendChild(d);
+      }
+      if (m.description && String(m.description).trim()) {
+        var ds = document.createElement('span');
+        ds.className = 'svc-desc';
+        ds.textContent = String(m.description).trim();
+        left.appendChild(ds);
+      }
+      var right = document.createElement('span');
+      right.className = 'svc-price';
+      right.textContent = own ? rangeText(own.price_cents, own.price_cents) : rangeText(m.min_price_cents, m.max_price_cents);
+      var inc = document.createElement('span');
+      inc.className = 'svc-fee';
+      inc.textContent = feeLine();
+      right.appendChild(inc);
+      li.appendChild(left);
+      li.appendChild(right);
+      menu.appendChild(li);
+    });
+    if (menu.children.length) { show('shop-menu-title'); show('shop-menu'); }
+
+    // The team: each pro's own page, and a massage pro's license (P13).
+    var list = $('shop-team');
+    (pro ? [] : shuffled(team)).forEach(function (p) {
+      if (!p) return;
+      var proName = String(p.name || '').trim() || 'Pro';
+      var li = document.createElement('li');
+      var pic = typeof p.avatar_url === 'string' && p.avatar_url.indexOf(PHOTO_PREFIX) === 0 && !/[\s"'<>\\]|\.\./.test(p.avatar_url) ? p.avatar_url : '';
+      if (pic) {
+        var a = document.createElement('img');
+        a.className = 'avatar';
+        a.alt = '';
+        a.src = pic;
+        a.onerror = function () { li.replaceChild(initialsBadge(proName), a); };
+        li.appendChild(a);
+      } else {
+        li.appendChild(initialsBadge(proName));
+      }
+      var text = document.createElement('span');
+      var n = document.createElement(HANDLE_PATTERN.test(p.handle || '') ? 'a' : 'span');
+      n.className = 'team-name';
+      n.textContent = proName;
+      // Their own link at this shop (153), not their own page.
+      if (n.tagName === 'A') n.setAttribute('href', '/book/' + current + '/' + p.handle);
+      text.appendChild(n);
+      if (p.about && String(p.about).trim()) {
+        var ab = document.createElement('span');
+        ab.className = 'team-about';
+        ab.textContent = String(p.about).trim();
+        text.appendChild(ab);
+      }
+      cardLicenseLines({ state: shop.state, licenses: p.licenses }).forEach(function (line) {
+        var l = document.createElement('span');
+        l.className = 'team-line';
+        l.textContent = line;
+        text.appendChild(l);
+      });
+      li.appendChild(text);
+      list.appendChild(li);
+    });
+    if (list.children.length) { show('shop-team-title'); show('shop-team'); }
+
+    var hours = $('shop-hours');
+    weekLines(page.hours).forEach(function (w) {
+      var li = document.createElement('li');
+      var a = document.createElement('span');
+      a.textContent = w.day;
+      var b = document.createElement('span');
+      b.textContent = w.text;
+      li.appendChild(a);
+      li.appendChild(b);
+      hours.appendChild(li);
+    });
+
+    var policy = $('shop-policy');
+    var written = page.policy && typeof page.policy.cancellation_policy === 'string' ? page.policy.cancellation_policy.trim() : '';
+    [written || fillWords(SHOP_WORDS.policyShopDefault, { shopName: name })].concat(depositLines(name, page.policy || {})).forEach(function (line, i) {
+      var para = document.createElement('p');
+      para.className = i ? 'shop-p small' : 'shop-p';
+      para.textContent = line;
+      policy.appendChild(para);
+    });
+
+    $('shop-address').textContent = shop.address
+      ? shop.address + '\n' + [shop.city, shop.state, shop.postal_code].filter(Boolean).join(' ')
+      : SHOP_WORDS.addressHidden;
+    if (shop.license_number) {
+      $('shop-license').textContent = fillWords(SHOP_WORDS.shopLicense, { number: shop.license_number });
+      show('shop-license');
+    }
+
+    // The gold button. A shop is booked in the app (search for it, or open
+    // its link again once the app is in): the sign-up handle field connects
+    // a client with a pro, never a shop, so nothing is copied here.
+    var btn = $('shop-book');
+    var note = $('shop-note');
+    if (pro) {
+      var who = buttonName(proName);
+      if (!LIVE) {
+        btn.href = waitlistUrl({ role: 'client', utm_source: 'shop_pro_link', utm_campaign: current, utm_content: proCurrent });
+        note.textContent = SOON.line + " Join the list and we'll email you the day you can book " + who + '.';
+      } else {
+        $('shop-book-label').textContent = 'Book with ' + who;
+        if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.href = '#stores';
+        note.textContent = 'Once you have the app, open this link again to book with ' + who + ' at ' + name + '.';
+      }
+    } else if (!LIVE) {
+      btn.href = waitlistUrl({ role: 'client', utm_source: 'shop_link', utm_campaign: current });
+      note.textContent = SOON.line + " Join the list and we'll email you the day you can book at " + name + '.';
+    } else {
+      // A long name doesn't fit the button: "Book now" (the name is the title).
+      $('shop-book-label').textContent = !taking ? 'Get the app' : name.length <= 24 ? 'Book at ' + name : 'Book now';
+      if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.href = '#stores';
+      // Not taking bookings: the box above says so, and nothing more here.
+      note.textContent = taking ? 'Once you have the app, open this link again or search for ' + name + ' to book.' : '';
+    }
+
+    show('shop');
+    finish();
+  }
+
+  function monogram(name) {
+    var div = document.createElement('div');
+    div.className = 'avatar initials';
+    div.textContent = (Array.from(String(name).trim())[0] || 'B').toUpperCase();
+    return div;
   }
 
   // ---- The massage license line (P13). Kept word for word with
@@ -550,15 +1073,50 @@
     return div;
   }
 
+  // A demo or test pro's address (the generator's marker): not found, and
+  // no need to ask the database.
+  if (document.querySelector('meta[name="booknstyle:page"][content="not-found"]')) { showGeneric(true); return; }
+
+  function rpc(name, body) {
+    return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .catch(function () { return null; });
+  }
+  function cleanHandle(raw) {
+    try { return decodeURIComponent(raw).replace(/^@/, '').toLowerCase(); } catch (e) { return null; }
+  }
+
   var match = location.pathname.match(/^\/book\/([^/]+)\/?$/i);
-  var handle = null;
-  if (match) {
-    try { handle = decodeURIComponent(match[1]).replace(/^@/, '').toLowerCase(); } catch (e) { handle = null; }
+  // A team pro's own link at the shop (153): /book/<shop>/<pro>.
+  var pair = location.pathname.match(/^\/book\/([^/]+)\/([^/]+)\/?$/i);
+  var handle = match ? cleanHandle(match[1]) : null;
+
+  if (pair) {
+    var shopHandle = cleanHandle(pair[1]);
+    var proHandle = cleanHandle(pair[2]);
+    if (!shopHandle || !proHandle || shopHandle === 'app' || !HANDLE_PATTERN.test(shopHandle) || !HANDLE_PATTERN.test(proHandle)
+        || TEST_SHOP_HANDLE.test(shopHandle)) { showGeneric(true); return; }
+    rpc('get_shop_page', { p_handle: shopHandle }).then(function (shopPage) {
+      if (!(shopPage && shopPage.shop && shopPage.shop.id)) { openHandle(shopHandle); return; }
+      var team = Array.isArray(shopPage.team) ? shopPage.team : [];
+      if (shopPage.shop.taking_bookings !== true || linkedPro(team, proHandle, null)) { showShop(shopPage, shopHandle, proHandle, null); return; }
+      // Not a current handle: an old one (040) still finds the pro.
+      return rpc('resolve_handle', { p_handle: proHandle }).then(function (id) {
+        showShop(shopPage, shopHandle, proHandle, typeof id === 'string' ? id : null);
+      });
+    }).catch(function () { showGeneric(false); });
+    return;
   }
 
   if (!match) { showGeneric(false); return; }
   if (!handle || !HANDLE_PATTERN.test(handle)) { showGeneric(true); return; }
+  openHandle(handle);
 
+  function openHandle(handle) {
   fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_invite_card', {
     method: 'POST',
     headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
@@ -566,24 +1124,47 @@
   })
     .then(function (res) { return res.ok ? res.json() : null; })
     .then(function (card) {
-      if (card && card.id) { showPro(card, handle); return; }
-      // No pro yet: is the name held on the waitlist? Before 055 is applied
-      // this answers 404, and the page says "couldn't find" as before.
-      return fetch(SUPABASE_URL + '/rest/v1/rpc/waitlist_handle_is_held', {
+      if (card && card.id) {
+        return fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_state_display', {
+          method: 'POST',
+          headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_handle: handle })
+        })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .catch(function () { return null; })
+          .then(function (display) { showPro(card, handle, display); });
+      }
+      // No pro: is it a shop's link (119)? While shops are switched off, or
+      // before 119 is applied, this answers null or 404, and the page goes
+      // on as before. A test shop's handle is never asked for.
+      return (TEST_SHOP_HANDLE.test(handle) ? Promise.resolve(null) : fetch(SUPABASE_URL + '/rest/v1/rpc/get_shop_page', {
         method: 'POST',
         headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ p_handle: handle })
       })
-        .then(function (res) { return res.ok ? res.json() : false; })
-        .then(function (held) {
-          if (held === true) showHeld(handle);
-          else showGeneric(true);
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .catch(function () { return null; }))
+        .then(function (shopPage) {
+          if (shopPage && shopPage.shop && shopPage.shop.id) { showShop(shopPage, handle); return; }
+          // No pro yet: is the name held on the waitlist? Before 055 is applied
+          // this answers 404, and the page says "couldn't find" as before.
+          return fetch(SUPABASE_URL + '/rest/v1/rpc/waitlist_handle_is_held', {
+            method: 'POST',
+            headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_handle: handle })
+          })
+            .then(function (res) { return res.ok ? res.json() : false; })
+            .then(function (held) {
+              if (held === true) showHeld(handle);
+              else showGeneric(true);
+            });
         });
     })
     .catch(function () {
       // Offline or the server is down: still give them something to do.
       showGeneric(false);
     });
+  }
 })();
 </script>
 </body>
