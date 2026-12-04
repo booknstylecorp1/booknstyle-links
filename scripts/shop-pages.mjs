@@ -45,12 +45,14 @@ export const SHOP_TYPE_LABELS = {
   salon: 'Hair salon',
   nail_salon: 'Nail salon',
   tattoo: 'Tattoo studio',
-  lash_brow: 'Lash and brow studio',
+  lash_bar: 'Lash bar',
+  brow_bar: 'Brow bar',
   spa: 'Spa',
   other: 'Something else',
 };
 // "Something else" names nothing on a page or a preview: "Shop" instead,
-// as for a type the page doesn't know.
+// as for a type the page doesn't know (the older combined lash and brow type
+// among them: lashes and brows are two words, owner Dec 1 2026).
 export const shopTypeLabel = (key) => (key && key !== 'other' && SHOP_TYPE_LABELS[key]) || 'Shop';
 
 // lib/shopText/page.ts PAGE_TEXT (checked by scripts/tests/shops-site.test.ts).
