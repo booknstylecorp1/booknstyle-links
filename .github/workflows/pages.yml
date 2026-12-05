@@ -1,6 +1,9 @@
-# Rebuilds app.booknstyle.com from the BookNStyle database and publishes it.
-# Every 15 minutes, so a new pro (or a changed photo, name or service) gets a
-# rich link preview soon after; also on every push and on demand.
+# Rebuilds app.booknstyle.com from the BookNStyle database and publishes it
+# to GitHub Pages and, once switched on, to Cloudflare Pages (the cloudflare
+# job below). Every 15 minutes, so a new pro (or a changed photo, name or
+# service) gets a rich link preview soon after; also on every push and on
+# demand. (GitHub runs a 15-minute schedule only a few times a day in
+# practice.)
 #
 # Least privilege: no job gets more than it needs. The build job (which runs
 # npm packages and our generator) can only READ the repo and keeps no push
@@ -53,7 +56,14 @@ jobs:
       - run: node --test scripts/shop-pro-links.test.mjs
       # The reset email's browser page (book/app.html): the token is used only on save.
       - run: node --test scripts/reset-page.test.mjs
+      # The Cloudflare Pages upload (cloudflare/README.md): the split, its
+      # headers and forwards, and the host-move check.
+      - run: node --test scripts/cloudflare-split.test.mjs scripts/host-compare.test.mjs scripts/billing-signout.test.mjs scripts/cloudflare-live.test.mjs
+      # Billing pages on their own address (CLOUDFLARE_BILLING=separate): every
+      # other page signs pros out of the old address (scripts/billing-signout.mjs).
       - run: node scripts/generate.mjs
+        env:
+          BILLING_SEPARATE: ${{ vars.CLOUDFLARE_BILLING == 'separate' && 'on' || 'off' }}
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: _site
@@ -70,6 +80,118 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+
+  # Cloudflare Pages (web booking plan, phase 1; cloudflare/README.md). The
+  # exact files GitHub Pages got (the github-pages artifact above), uploaded
+  # with Cloudflare's direct upload (wrangler pages deploy), never Cloudflare's
+  # own Git builds. GitHub Pages keeps publishing too, so moving back is one
+  # DNS change.
+  #
+  # Off until the repository variable CLOUDFLARE_UPLOAD is "on" (set once the
+  # Cloudflare account, its two projects and the secrets below exist).
+  # CLOUDFLARE_BILLING: "inside" (default: the billing pages stay on
+  # app.booknstyle.com, as today, and a copy is on billing.booknstyle.com
+  # for checking) or "separate" (they leave app.booknstyle.com and the old
+  # paths forward to billing.booknstyle.com).
+  #
+  # Secrets, in the "cloudflare" environment (main branch only), names only:
+  #   CLOUDFLARE_API_TOKEN   a token with Account > Cloudflare Pages > Edit
+  #                          on this one account, nothing else
+  #   CLOUDFLARE_ACCOUNT_ID  the account's ID
+  # The token is given only to the steps that talk to Cloudflare (wrangler,
+  # and scripts/cloudflare-live.mjs: our own, no packages, one read), never
+  # to npm or the split. A project whose live upload already has this
+  # build's files (same digest) gets no upload.
+  cloudflare:
+    needs: build
+    if: vars.CLOUDFLARE_UPLOAD == 'on'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: cloudflare
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      BILLING: ${{ vars.CLOUDFLARE_BILLING == 'separate' && 'separate' || 'inside' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # wrangler needs Node 22.12 or newer.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      # wrangler at the exact version in cloudflare/package-lock.json, and no
+      # package may run code while installing.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: cloudflare
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+          path: _pages
+      - name: Unpack the files GitHub Pages got
+        run: mkdir _site && tar -xf _pages/artifact.tar -C _site
+      - name: Split and check the Cloudflare upload
+        run: node scripts/cloudflare-split.mjs _site _cf "--billing=$BILLING"
+      # What each project serves now: an upload goes out only when that
+      # differs from this build (scripts/cloudflare-live.mjs). Never a record
+      # of past uploads: going back to inside after separate gives the same
+      # files as an earlier upload and must still go out. Our own script, no
+      # npm packages; it reads only.
+      - id: live
+        name: Ask Cloudflare what each project serves now
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "billing=$(node scripts/cloudflare-live.mjs booknstyle-billing _cf/billing.digest)" >> "$GITHUB_OUTPUT"
+          echo "app=$(node scripts/cloudflare-live.mjs booknstyle-links _cf/app.digest)" >> "$GITHUB_OUTPUT"
+      # wrangler runs from a new, empty folder, with the upload folder given by
+      # its full path: it reads functions/ and wrangler.toml/json from the
+      # folder it runs in, and none from this repository may reach Cloudflare.
+      # The first run makes the two projects (direct upload, production
+      # branch main). After that this only lists them.
+      - name: Make the Cloudflare projects if they are missing
+        if: steps.live.outputs.billing != 'same' || steps.live.outputs.app != 'same'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          W="$GITHUB_WORKSPACE/cloudflare/node_modules/.bin/wrangler"
+          cd "$(mktemp -d)"
+          list="$("$W" pages project list --json)"
+          for p in booknstyle-links booknstyle-billing; do
+            case "$list" in
+              *"\"$p\""*) echo "$p is there" ;;
+              *) "$W" pages project create "$p" --production-branch=main || echo "$p was not made (it may already exist); the upload below says for sure" ;;
+            esac
+          done
+      # The billing address first, so its pages answer before
+      # app.booknstyle.com starts forwarding to them. It is uploaded with the
+      # billing pages inside too, so billing.booknstyle.com can be set up and
+      # checked before the forwards switch on.
+      - name: Upload billing.booknstyle.com
+        if: steps.live.outputs.billing != 'same'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          W="$GITHUB_WORKSPACE/cloudflare/node_modules/.bin/wrangler"
+          D="$(cat "$GITHUB_WORKSPACE/_cf/billing.digest")"
+          cd "$(mktemp -d)"
+          "$W" pages deploy "$GITHUB_WORKSPACE/_cf/billing" --project-name=booknstyle-billing --branch=main --commit-hash="$GITHUB_SHA" --commit-message="Billing pages cf-digest:$D" --commit-dirty=true
+      - name: Upload app.booknstyle.com
+        if: steps.live.outputs.app != 'same'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          W="$GITHUB_WORKSPACE/cloudflare/node_modules/.bin/wrangler"
+          D="$(cat "$GITHUB_WORKSPACE/_cf/app.digest")"
+          cd "$(mktemp -d)"
+          "$W" pages deploy "$GITHUB_WORKSPACE/_cf/app" --project-name=booknstyle-links --branch=main --commit-hash="$GITHUB_SHA" --commit-message="Invite pages ($BILLING) cf-digest:$D" --commit-dirty=true
 
   # GitHub pauses scheduled workflows in a public repository after 60 days
   # without a commit. An empty commit once a month keeps the 15-minute

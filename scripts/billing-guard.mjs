@@ -34,12 +34,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const HOST = 'app.booknstyle.com';
+// The billing pages' own address once they move off app.booknstyle.com
+// (web booking plan, phase 1; scripts/cloudflare-split.mjs). A link to a
+// billing page there counts the same as one here.
+export const BILLING_HOST = 'billing.booknstyle.com';
 const SITE_ROOT = `https://${HOST}/`;
 // The billing pages, by their folder. Each may link to itself and nothing
 // else may link to it.
 export const TARGETS = ['pro', 'shop-plan'];
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const ABSOLUTE = Object.fromEntries(TARGETS.map((t) => [t, new RegExp(`app\\.booknstyle\\.com\\/+${escapeRe(t)}(?![a-z0-9_-])`, 'i')]));
+const ABSOLUTE = Object.fromEntries(TARGETS.map((t) => [t, new RegExp(`(?:app|billing)\\.booknstyle\\.com\\/+${escapeRe(t)}(?![a-z0-9_-])`, 'i')]));
 const PATH = Object.fromEntries(TARGETS.map((t) => [t, new RegExp(`^\\/${escapeRe(t)}(?:\\/|$)`, 'i')]));
 
 // Attributes whose value is a URL the browser may open or send to. Any
@@ -105,7 +109,7 @@ export function leadsToBilling(raw, bare, targets = TARGETS) {
   // page also reaches it from the root, because extra "../" stop at the root.
   try {
     const u = new URL(v, SITE_ROOT);
-    return u.hostname === HOST && targets.some((t) => PATH[t].test(u.pathname));
+    return (u.hostname === HOST || u.hostname === BILLING_HOST) && targets.some((t) => PATH[t].test(u.pathname));
   } catch {
     return false;
   }

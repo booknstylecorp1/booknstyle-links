@@ -1,0 +1,4 @@
+# billing.booknstyle.com has no home page of its own: the address alone goes
+# to booknstyle.com.
+/                  https://booknstyle.com/                           302
+/index.html        https://booknstyle.com/                           302

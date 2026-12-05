@@ -37,6 +37,7 @@ import { assertNoLinksToBilling } from './billing-guard.mjs';
 import { publicPros } from './public-pros.mjs';
 import { cardLicenseLines } from './licenses.mjs';
 import { assertCspHashes, fixStaticPages, sha256 } from './csp-hashes.mjs';
+import { addSignoutToSite } from './billing-signout.mjs';
 import { listShops, pictureUrl, proLinkText, proLinkView, shopText, shopView, teamProHandles, worksAtLine } from './shop-pages.mjs';
 import { canonicalPath, shortPagePath } from './short-links.mjs';
 
@@ -48,8 +49,10 @@ const SUPABASE_URL = process.env.SUPABASE_URL || 'https://ebrxekhmlxlccuvcwiwb.s
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_Vc4MPxSdXx1FmL3562bLUQ_A_KwQeVe';
 const APP_STORE_ID = '6813224710';
 
-// Files and folders that belong to the build, not the site.
-const NOT_PUBLISHED = new Set(['_site', 'node_modules', 'scripts', '.github', 'package.json', 'package-lock.json', '.gitignore', '.git', 'fonts', 'README.md']);
+// Files and folders that belong to the build, not the site. cloudflare/ is
+// the Cloudflare Pages setup (scripts/cloudflare-split.mjs adds its files to
+// the Cloudflare upload under their own names); _cf is that upload.
+const NOT_PUBLISHED = new Set(['_site', '_cf', 'node_modules', 'scripts', '.github', 'package.json', 'package-lock.json', '.gitignore', '.git', 'fonts', 'README.md', 'cloudflare']);
 
 const HANDLE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
 
@@ -910,6 +913,17 @@ async function main() {
     moved++;
   }
   console.log(`Built ${moved} old-handle redirect page(s)`);
+
+  // Once the billing pages have their own address (repository variable
+  // CLOUDFLARE_BILLING=separate, passed in as BILLING_SEPARATE=on), every
+  // page here signs pros out of the OLD billing address first thing
+  // (scripts/billing-signout.mjs). Off by default: the site is unchanged.
+  if (process.env.BILLING_SEPARATE === 'on') {
+    const n = await addSignoutToSite(OUT, { supabaseUrl: SUPABASE_URL, key: SUPABASE_KEY });
+    console.log(`Billing sign-out added to ${n} page(s)`);
+  } else if (process.env.BILLING_SEPARATE && process.env.BILLING_SEPARATE !== 'off') {
+    throw new Error(`BILLING_SEPARATE must be on or off, not ${process.env.BILLING_SEPARATE}`);
+  }
 
   // The Android app opens this site's pages, and Google Play doesn't let the
   // app lead a pro to a purchase. So no page here except /pro/ itself may

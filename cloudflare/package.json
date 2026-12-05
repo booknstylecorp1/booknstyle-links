@@ -1,0 +1,6 @@
+{
+  "name": "booknstyle-links-cloudflare",
+  "private": true,
+  "description": "The one tool the Cloudflare upload job installs: wrangler, at an exact version (npm ci --ignore-scripts).",
+  "dependencies": { "wrangler": "4.165.0" }
+}
