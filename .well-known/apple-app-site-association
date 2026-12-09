@@ -4,10 +4,11 @@
     "details": [
       {
         "appID": "M364RT3G4J.com.booknstyle.app",
-        "paths": ["/book/*"],
+        "paths": ["/book/*", "/@*"],
         "appIDs": ["M364RT3G4J.com.booknstyle.app"],
         "components": [
-          { "/": "/book/*", "comment": "Pro invite links open the pro's booking page in the app" }
+          { "/": "/book/*", "comment": "Pro invite links open the pro's booking page in the app" },
+          { "/": "/@*", "comment": "@name links open the pro's or shop's page in the app (1.2.1 with the Dec 8 update; app/+native-intent.tsx shortNameLinkRoute)" }
         ]
       }
     ]
