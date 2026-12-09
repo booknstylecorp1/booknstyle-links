@@ -38,6 +38,7 @@ import { publicPros } from './public-pros.mjs';
 import { cardLicenseLines } from './licenses.mjs';
 import { assertCspHashes, fixStaticPages, sha256 } from './csp-hashes.mjs';
 import { listShops, pictureUrl, proLinkText, proLinkView, shopText, shopView, teamProHandles, worksAtLine } from './shop-pages.mjs';
+import { canonicalPath, shortPagePath } from './short-links.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, '_site');
@@ -556,7 +557,11 @@ function proTags(card) {
     card.feeNote ? card.feeNote.replace(/\.$/, '') : null,
     'Reminders before every appointment, and your first reschedule is free.',
   ].filter(Boolean).join('. ');
-  const url = `${SITE}/book/${card.handle}`;
+  // The @name address is the page's own (owner, Dec 8 2026); /book/ shows
+  // the same page and points here. The Smart App Banner's app-argument stays
+  // the /book/ address, which every app version opens.
+  const url = `${SITE}${canonicalPath(card.handle)}`;
+  const appUrl = `${SITE}/book/${card.handle}`;
   const image = `${SITE}/og/${card.handle}.png`;
 
   const tags = `
@@ -578,7 +583,7 @@ function proTags(card) {
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${image}">
-<meta name="apple-itunes-app" content="app-id=${APP_STORE_ID}, app-argument=${url}">`;
+<meta name="apple-itunes-app" content="app-id=${APP_STORE_ID}, app-argument=${appUrl}">`;
   return { tags, name };
 }
 
@@ -608,7 +613,8 @@ function withTags(template, tags) {
 // ---------------------------------------------------------------------------
 function shopTags(view) {
   const { title, description } = shopText(view);
-  const url = `${SITE}/book/${view.handle}`;
+  const url = `${SITE}${canonicalPath(view.handle)}`;
+  const appUrl = `${SITE}/book/${view.handle}`;
   const image = `${SITE}/og/${view.handle}.png`;
   return `
 <title>${esc(title)}</title>
@@ -629,7 +635,7 @@ function shopTags(view) {
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${image}">
-<meta name="apple-itunes-app" content="app-id=${APP_STORE_ID}, app-argument=${url}">`;
+<meta name="apple-itunes-app" content="app-id=${APP_STORE_ID}, app-argument=${appUrl}">`;
 }
 
 const shopPage = (template, view) => withTags(template, shopTags(view));
@@ -713,9 +719,8 @@ const notFoundPage = (template) =>
 // and rel=canonical / og:url point them at the new address. Dark like the
 // pages on either side of it (ink ground, cream text, champagne link), so the
 // hop doesn't flash white.
-function redirectPage(card) {
+function redirectPage(card, target = canonicalPath(card.handle)) {
   const { tags, name } = proTags(card);
-  const target = `/book/${card.handle}`;
   const script = `location.replace(${JSON.stringify(target)} + location.search + location.hash);`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -744,10 +749,21 @@ ${tags.trim()}
 `;
 }
 
+// The @name page /@<handle> (scripts/short-links.mjs), beside the /book/
+// one. Nothing for a name that isn't a handle.
+async function writeShort(handle, html) {
+  const file = shortPagePath(handle);
+  if (file) await fs.writeFile(path.join(OUT, file), html);
+}
+
 // ---------------------------------------------------------------------------
 async function main() {
   await fs.rm(OUT, { recursive: true, force: true });
   await copyStatic(ROOT, OUT);
+  // GitHub Pages must not run Jekyll, or it could leave files out (the
+  // short link pages are named @<handle>.html). The repository has one; make
+  // sure the built site does too.
+  await fs.writeFile(path.join(OUT, '.nojekyll'), '');
   // The site's own pages only, before any pro's text is added (see
   // scripts/csp-hashes.mjs).
   await fixStaticPages(OUT);
@@ -790,6 +806,9 @@ async function main() {
     // A team pro (119): "Works at <Shop>" on the picture and in the text.
     card.worksAt = worksAtLine(card);
     await fs.writeFile(path.join(OUT, 'book', `${handle}.html`), proPage(template, card));
+    // The @name address /@<handle> (scripts/short-links.mjs): the same page.
+    // Both copies name /@<handle> as rel=canonical and og:url.
+    await writeShort(handle, proPage(template, card));
     await fs.writeFile(path.join(OUT, 'og', `${handle}.png`), await previewImage(card, markUri));
     cards.set(handle, card);
     made++;
@@ -818,6 +837,7 @@ async function main() {
     // Only the shop asked for: an old handle answers with the current one.
     if (!view || view.handle !== handle) continue;
     await fs.writeFile(path.join(OUT, 'book', `${handle}.html`), shopPage(template, view));
+    await writeShort(handle, shopPage(template, view));
     await fs.writeFile(path.join(OUT, 'og', `${handle}.png`), await previewImage(shopCard(view, pictureUrl(SUPABASE_URL, view.logoPath)), markUri));
     shopsMade++;
     // Each team pro's own link (153): book/<shop>/<pro>.html, served at
@@ -846,6 +866,7 @@ async function main() {
   for (const handle of hiddenSet) {
     if (!HANDLE.test(handle)) continue;
     await fs.writeFile(path.join(OUT, 'book', `${handle}.html`), notFoundPage(template));
+    await writeShort(handle, notFoundPage(template));
     gone++;
   }
   console.log(`Left out ${gone} demo or test pro(s)`);
@@ -869,13 +890,16 @@ async function main() {
     // A demo or test pro's old handle: "couldn't find" too.
     if (hiddenSet.has(handle)) {
       await fs.writeFile(path.join(OUT, 'book', `${oldHandle}.html`), notFoundPage(template));
+      await writeShort(oldHandle, notFoundPage(template));
       continue;
     }
     // The pro's own page wasn't built (it failed above): no preview image to
     // point at, and 404.html handles the old link just as well.
     const card = cards.get(handle);
     if (!card) continue;
+    // An old address, /book/ or /@, goes on to the current @name address.
     await fs.writeFile(path.join(OUT, 'book', `${oldHandle}.html`), redirectPage(card));
+    await writeShort(oldHandle, redirectPage(card));
     moved++;
   }
   console.log(`Built ${moved} old-handle redirect page(s)`);

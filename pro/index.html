@@ -265,6 +265,17 @@
         <div class="stack" style="margin-top:22px">
           <p class="notice" id="account-notice" role="status" hidden></p>
 
+          <!-- Back from Stripe after paying here (from the welcome or setup
+               email, any phone): a way back to the app. app.js sets the
+               address for this phone (an intent: link on Android, which
+               opens Google Play when the app isn't there); on a computer
+               only the line shows. -->
+          <div id="open-app-block" class="center stack" hidden>
+            <a class="btn btn--gold btn--block" id="account-open-app" href="booknstyle://subscription">Open BookNStyle
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+            <p class="hint" id="account-open-hint"></p>
+          </div>
+
           <!-- Not a pro account -->
           <div id="plan-notpro" class="stack" hidden>
             <p>This page is for BookNStyle pros. You're signed in with a client account, which doesn't need a plan.</p>

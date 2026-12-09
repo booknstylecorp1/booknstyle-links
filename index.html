@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UQCvZxP2EB8vquwgIK7ZUebr/S2ZShaCV/jGc3KRlys='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ebrxekhmlxlccuvcwiwb.supabase.co; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XJnI4Y5hUj7M8jerdHpRQMuHUwIaIRc5mgGP5tMiMmw='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ebrxekhmlxlccuvcwiwb.supabase.co; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -23,7 +23,12 @@
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/img/mark.png">
 <!--
-  Invite page for https://app.booknstyle.com/book/<handle>.
+  Invite page for https://app.booknstyle.com/book/<handle>, and the short
+  link https://app.booknstyle.com/@<handle> (the same page; Dec 8 2026).
+  On a phone, a page reached by its /@ address also shows a quiet "Open in
+  the app" link (booknstyle://book/<handle>, or an intent: link on Android,
+  as book/app.html does): Android App Links only cover /book/, and the
+  iPhone's link file covers /@ only once the owner switches it on.
 
   GitHub Pages serves 404.html for any path it doesn't have, so every
   /book/<handle> link lands on 404.html — an exact copy of this file. Edit
@@ -96,6 +101,11 @@
     font-family: var(--serif); font-size: 42px; font-weight: 500; color: var(--champ-l);
   }
   #pro .sub { margin-top: 6px; font-size: 15px; color: var(--text-3); }
+  /* The @name under the name, as on the app's pro and shop pages (owner, Dec 8 2026) */
+  .at-name { margin: 6px 0 0; font-size: 15px; font-weight: 500; letter-spacing: .01em; color: var(--champ-l); overflow-wrap: anywhere; }
+  .at-name.copyable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .at-name.copyable:focus-visible { outline: 2px solid var(--champ); outline-offset: 3px; border-radius: 6px; }
+  .at-name .copied { margin-left: .6em; color: var(--text-2); font-weight: 400; }
   #pro .sub:first-of-type { margin-top: 10px; }
   .services { list-style: none; margin: 28px 0 0; padding: 0; border-top: 1px solid var(--line-soft); }
   .services li {
@@ -113,6 +123,7 @@
   #pro .cta .btn { width: 100%; }
   .cta .note { margin: 14px auto 0; max-width: 30em; font-size: 14px; color: var(--text-3); text-wrap: pretty; overflow-wrap: anywhere; }
   .note .handle { font-size: 13px; }
+  .cta .open-app { display: inline-block; margin-top: 14px; font-size: 14px; font-weight: 500; color: var(--champ-l); text-underline-offset: 3px; }
 
   /* The stores. Before launch: the website's faded "soon" badges, not links */
   .soon { margin: 28px 0 0; text-align: center; color: var(--text-3); font-size: 13px; font-weight: 500; }
@@ -232,6 +243,7 @@
           <p class="eyebrow" id="pro-eyebrow">You're invited</p>
           <div id="avatar-slot"></div>
           <h1 id="pro-name"></h1>
+          <p class="at-name" id="pro-at" hidden></p>
           <p class="sub" id="pro-business" hidden></p>
           <p class="sub" id="pro-shop" hidden></p>
           <p class="sub" id="pro-location" hidden></p>
@@ -252,6 +264,7 @@
           <div id="shop-logo-slot"></div>
           <p class="eyebrow" id="shop-eyebrow">Shop</p>
           <h1 id="shop-name"></h1>
+          <p class="at-name" id="shop-at" hidden></p>
           <p class="sub" id="shop-pro-at" hidden></p>
           <p class="sub" id="shop-location" hidden></p>
           <p class="sub" id="shop-pro-license" hidden></p>
@@ -515,6 +528,65 @@
   // all-in with the app's booking fee (the same unknown-means-all-in rule;
   // the app's lib/fees.ts PLATFORM_FEE_CENTS).
   var FALLBACK_FEE_CENTS = 199;
+  // "Open in the app" under the gold button, on a phone that came by the
+  // /@ address (the phones hand only /book/ links to the app until the link
+  // files list /@). A friend's code on the address (?f=BNS-XXXXX, Invite
+  // friends) goes along, so the friend's credit isn't lost. On iPhone the
+  // words say it is for people who have the app (Safari can't open the
+  // app's address without it). Built as text, never as HTML.
+  var FRIEND_CODE = /^BNS-?[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/i;
+  function friendQuery() {
+    var f = null;
+    try { f = new URLSearchParams(location.search).get('f'); } catch (e) { f = null; }
+    return f && FRIEND_CODE.test(f) ? '?f=' + f.toUpperCase().replace(/^BNS-?/, 'BNS-') : '';
+  }
+  function openInApp(btn, handle) {
+    if (!viaShort || !(isIOS || isAndroid) || !HANDLE_PATTERN.test(handle)) return;
+    var cta = btn.parentNode;
+    if (!cta || cta.querySelector('.open-app')) return;
+    var q = friendQuery();
+    var a = document.createElement('a');
+    a.className = 'open-app';
+    a.href = isAndroid
+      ? 'intent://book/' + handle + q + '#Intent;scheme=booknstyle;package=com.booknstyle.app;S.browser_fallback_url='
+        + encodeURIComponent('https://app.booknstyle.com/book/' + handle + q) + ';end'
+      : 'booknstyle://book/' + handle + q;
+    a.textContent = isAndroid ? 'Open in the app' : 'Have the app? Open it';
+    cta.appendChild(a);
+  }
+
+  // The @name line under the name (owner, Dec 8 2026), as the app's
+  // AtNameLine: a tap copies it and "Copied" shows beside it for a moment.
+  // Plain words where the browser can't copy. Built as text, never as HTML.
+  function atNameLine(id, handle) {
+    if (!HANDLE_PATTERN.test(handle || '')) return;
+    var el = $(id);
+    var tag = '@' + handle;
+    el.textContent = tag;
+    show(id);
+    if (!(navigator.clipboard && window.isSecureContext)) return;
+    el.className += ' copyable';
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', tag + '. Copy');
+    var timer = null;
+    function copy() {
+      navigator.clipboard.writeText(tag).then(function () {
+        el.textContent = tag;
+        var done = document.createElement('span');
+        done.className = 'copied';
+        done.textContent = 'Copied';
+        el.appendChild(done);
+        clearTimeout(timer);
+        timer = setTimeout(function () { el.textContent = tag; }, 1800);
+      }, function () { /* nothing copied: the words stay */ });
+    }
+    el.addEventListener('click', copy);
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); }
+    });
+  }
+
   function showPro(card, handle, display) {
     var name = card.name || handle;
     var allIn = display ? !!display.all_in : true;
@@ -528,7 +600,7 @@
     // working for 90 days (migration 040). Show the current link in the
     // address bar, so a link copied from here is the new one.
     if (current !== handle && history.replaceState) {
-      try { history.replaceState(null, '', '/book/' + current); } catch (e) { /* keep the old address */ }
+      try { history.replaceState(null, '', (viaShort ? '/@' : '/book/') + current + location.search + location.hash); } catch (e) { /* keep the old address */ }
     }
 
     var slot = $('avatar-slot');
@@ -544,6 +616,7 @@
     }
 
     $('pro-name').textContent = name;
+    atNameLine('pro-at', current);
     if (card.business_name && card.business_name !== name) {
       $('pro-business').textContent = card.business_name;
       show('pro-business');
@@ -554,7 +627,7 @@
       var works = $('pro-shop');
       var parts = SHOP_WORDS.worksAt.split('{shopName}');
       var link = document.createElement('a');
-      link.href = '/book/' + card.shop.handle;
+      link.href = '/@' + card.shop.handle;
       link.textContent = card.shop.name.trim();
       works.appendChild(document.createTextNode(parts[0]));
       works.appendChild(link);
@@ -628,6 +701,7 @@
     var tag = '@' + current;
     var btn = $('pro-book');
     var note = $('pro-note');
+    if (LIVE) openInApp(btn, current);
     if (!LIVE) {
       // Before launch: join the waitlist, tagged with this pro's link.
       btn.href = waitlistUrl({ role: 'client', utm_source: 'pro_link', utm_campaign: current });
@@ -805,9 +879,9 @@
       : taking ? 'Book at ' + name + ' on BookNStyle' : name + ' on BookNStyle';
     // An old link (a shop's handle is kept 90 days after a change, 116; a
     // pro's too, 040): the address bar shows the current one.
-    var want = '/book/' + current + (pro ? '/' + proCurrent : proHandle ? '/' + proHandle : '');
+    var want = (viaShort ? '/@' : '/book/') + current + (pro ? '/' + proCurrent : proHandle ? '/' + proHandle : '');
     if (history.replaceState && location.pathname.replace(/\/$/, '') !== want) {
-      try { history.replaceState(null, '', want); } catch (e) { /* keep the old address */ }
+      try { history.replaceState(null, '', want + location.search + location.hash); } catch (e) { /* keep the old address */ }
     }
 
     var cover = shopPicture(shop.cover_path);
@@ -838,6 +912,7 @@
 
     $('shop-eyebrow').textContent = shopTypeLabel(shop.shop_type);
     $('shop-name').textContent = pro ? proName : name;
+    atNameLine('shop-at', pro ? proCurrent : current);
     var place = [shop.city, shop.state].filter(Boolean).join(', ');
     if (place) { $('shop-location').textContent = place; show('shop-location'); }
     if (pro) {
@@ -846,7 +921,7 @@
       var parts = SHOP_WORDS.worksAt.split('{shopName}');
       at.appendChild(document.createTextNode(parts[0]));
       var shopLink = document.createElement('a');
-      shopLink.href = '/book/' + current;
+      shopLink.href = '/@' + current;
       shopLink.textContent = name;
       at.appendChild(shopLink);
       at.appendChild(document.createTextNode(parts[1] || ''));
@@ -988,6 +1063,7 @@
     // a client with a pro, never a shop, so nothing is copied here.
     var btn = $('shop-book');
     var note = $('shop-note');
+    if (LIVE) openInApp(btn, current);
     if (pro) {
       var who = buttonName(proName);
       if (!LIVE) {
@@ -1196,7 +1272,12 @@
     try { return decodeURIComponent(raw).replace(/^@/, '').toLowerCase(); } catch (e) { return null; }
   }
 
-  var match = location.pathname.match(/^\/book\/([^/]+)\/?$/i);
+  // The short link (Dec 8 2026): /@<handle> (or /%40<handle>) is the same
+  // page as /book/<handle>.
+  var SHORT_PATH = /^\/(?:@|%40)([^/]+)\/?$/i;
+  var shortMatch = location.pathname.match(SHORT_PATH);
+  var viaShort = !!shortMatch;
+  var match = location.pathname.match(/^\/book\/([^/]+)\/?$/i) || shortMatch;
   // A team pro's own link at the shop (153): /book/<shop>/<pro>.
   var pair = location.pathname.match(/^\/book\/([^/]+)\/([^/]+)\/?$/i);
   var handle = match ? cleanHandle(match[1]) : null;

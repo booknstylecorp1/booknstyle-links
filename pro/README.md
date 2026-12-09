@@ -6,6 +6,12 @@ Why it exists: Google Play doesn't let the Android app sell the Pro plan, so
 pros pay here and the app just unlocks what they paid for. The iPhone app may
 open Stripe Checkout in Safari (Apple 3.1.1(a), US); Stripe then comes back to
 `/pro/?checkout=success&from=app`, which shows an "Open BookNStyle" button.
+A pro who signed in and paid here (from an email, on any phone) also gets an
+"Open BookNStyle" button in the account view after the payment: an `intent:`
+link on Android (Google Play when the app isn't installed), the same
+`booknstyle://subscription` on iPhone, and only a line on a computer. The
+active plan says "Clients can find you and book you." only when the pro's
+`bookable` and `listing_ready` are both true; otherwise it points to the app.
 
 - `index.html` — the page (styles inline).
 - `app.js` — the page's script. Only `textContent` for anything from the

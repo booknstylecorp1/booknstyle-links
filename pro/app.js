@@ -25,6 +25,21 @@
   // Stripe Checkout and the Stripe billing page. Nothing else.
   var STRIPE_URL = /^https:\/\/(checkout|billing)\.stripe\.com\//;
 
+  // This phone, for the "Open BookNStyle" button after a payment. iPadOS
+  // Safari says "Macintosh"; a touch screen tells it apart from a Mac.
+  var UA = navigator.userAgent || '';
+  var ON_ANDROID = /android/i.test(UA);
+  var ON_PHONE = /iPhone|iPod|iPad|Android/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  // The same app screen the iPhone return view opens (booknstyle://subscription).
+  // Android Chrome: an intent: link, which opens the app, or Google Play
+  // when it isn't installed (the /book/ pages use the same form).
+  var APP_LINK = ON_ANDROID
+    ? 'intent://subscription#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
+    : 'booknstyle://subscription';
+  var STORE_HINT = ON_ANDROID
+    ? 'Don’t have the app on this phone? Get BookNStyle on Google Play, then sign in.'
+    : 'Don’t have the app on this phone? Get BookNStyle on the App Store, then sign in.';
+
   var ACTIVE = ['active', 'trialing'];
   var PROBLEM = ['past_due', 'unpaid', 'incomplete'];
   var PRICES = {
@@ -81,6 +96,9 @@
   var checkout = params.get('checkout');       // 'success' | 'cancel'
   var portalDone = params.get('portal') === 'done';
   var fromApp = params.get('from') === 'app';
+  // Back from paying: kept until the account view shows, so a pro who has to
+  // sign in first still gets the Open BookNStyle button after.
+  var paidReturn = checkout === 'success';
   // A signed link from a billing email that couldn't be opened (pro-billing-link).
   var linkProblem = params.get('link') === 'problem';
   var LINK_PROBLEM_TEXT = 'That link couldn’t be opened. Email support@booknstyle.com and we’ll send your receipt or help with your plan.';
@@ -241,6 +259,9 @@
   // Signed in: the pro's plan.
   // ---------------------------------------------------------------------
   var plan = null;          // the row from get_my_pro_plan
+  // The pro's own listing answers (085, 073): can clients book them right
+  // now? Null when it couldn't be read: the page then says nothing about it.
+  var listing = null;
   var shownFor = null;      // user id the account view is showing
 
   function selectedPlan() {
@@ -342,7 +363,12 @@
         $('active-text').textContent = 'Your plan is set to end. You keep full access until then.';
       } else {
         $('active-date-label').textContent = 'Next bill on';
-        $('active-text').textContent = 'You’re all set. Clients can find you and book you.';
+        // Only when the database says clients can book them now (a license
+        // waiting for approval or a state not open yet says no); otherwise
+        // the app shows what is left.
+        $('active-text').textContent = listing && listing.bookable === true && listing.listing_ready === true
+          ? 'You’re all set. Clients can find you and book you.'
+          : 'Your plan is active. The BookNStyle app shows anything left before clients can book you.';
       }
       $('active-date').textContent = date || 'Not available';
       show('plan-active');
@@ -365,6 +391,32 @@
     });
   }
 
+  // Whether clients can book this pro now (profiles.bookable, 085, and
+  // listing_ready, 073; both readable by anyone). A failed read: null.
+  function loadListing(user) {
+    return client.from('profiles').select('bookable, listing_ready').eq('id', user.id).maybeSingle()
+      .then(function (res) {
+        listing = res.error ? null : (res.data || null);
+      }, function () { listing = null; });
+  }
+
+  // After a payment: the way back to the app. A phone gets the button (and
+  // a line for a phone without the app); a computer gets a line only.
+  function showOpenApp(on) {
+    if (!$('open-app-block')) return;  // an older cached copy of the page
+    if (!on) { hide('open-app-block'); return; }
+    var button = $('account-open-app');
+    if (ON_PHONE) {
+      button.href = APP_LINK;
+      button.hidden = false;
+      $('account-open-hint').textContent = STORE_HINT;
+    } else {
+      button.hidden = true;
+      $('account-open-hint').textContent = 'Open BookNStyle on your phone to keep going.';
+    }
+    show('open-app-block');
+  }
+
   // After Stripe says "paid", our webhook updates the plan a few seconds
   // later. Check a few times before saying it's still on its way.
   function waitForActive(user, triesLeft) {
@@ -381,9 +433,12 @@
   function showAccount(user, message) {
     shownFor = user.id;
     view('loading');
-    var loading = checkout === 'success' ? waitForActive(user, 6) : loadPlan();
+    var paid = checkout === 'success' || paidReturn;
+    paidReturn = false;
+    var loading = (paid ? waitForActive(user, 6) : loadPlan()).then(function () { return loadListing(user); });
     loading.then(function () {
       renderPlan(user);
+      showOpenApp(paid);
       if (message) {
         notice('account-notice', 'info', message);
       } else if (checkout === 'success') {
