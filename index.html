@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GuRarjF+OGttyD6pitNBY8ruG+W9OmF2K1EJuA0u45g='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UQCvZxP2EB8vquwgIK7ZUebr/S2ZShaCV/jGc3KRlys='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ebrxekhmlxlccuvcwiwb.supabase.co; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -54,7 +54,7 @@
     the waitlist button, with words that say Android is coming.
   - The look and the fonts come from this site (/assets/editorial.css and
     /assets/webfonts/), like every other page here, instead of Google Fonts:
-    a quicker first view on cellular, and the two Bodoni files are preloaded
+    a quicker first view on cellular, and the two serif files are preloaded
     so the headline doesn't jump when the font arrives.
   - A view fades in when it's ready instead of switching hard (not with the
     phone's Reduce Motion setting on).
@@ -81,9 +81,9 @@
   The rules for this page: no full-screen spinner, no competitor names, and
   it must not link to the billing page (scripts/billing-guard.mjs).
 -->
-<link rel="preload" href="/assets/webfonts/bodoni-moda-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/webfonts/bodoni-moda-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/editorial.css">
+<link rel="preload" href="/assets/webfonts/ibarra-real-nova-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/webfonts/ibarra-real-nova-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/editorial.css?v=20261208">
 <style>
   /* Only what this page has. The rest is /assets/editorial.css. */
   .avatar {
@@ -131,6 +131,20 @@
   #pro .sub a, .team a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
   .shop-cover { display: block; width: calc(100% + 48px); height: 150px; margin: -36px -24px 0; border-radius: 27px 27px 0 0; object-fit: cover; background: var(--navy-2); }
   .shop-cover + .center { margin-top: -56px; }
+  /* A cover video (176): silent, plays while in view, the still when it can't
+     (Low Power Mode, reduced motion, a refused autoplay), a small pause button. */
+  .cover-video { position: relative; width: calc(100% + 48px); height: 190px; margin: -36px -24px 0; border-radius: 27px 27px 0 0; overflow: hidden; background: var(--navy-2); }
+  .cover-video video { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .cover-video + .center { margin-top: -56px; }
+  /* A shop's own cover video is made wide (2:1) and sits in the shop cover's
+     own 150px box, so nothing below it moves. */
+  .cover-video--shop { height: 150px; }
+  .cover-video button {
+    position: absolute; right: 12px; bottom: 12px; width: 40px; height: 40px; border-radius: 50%; padding: 0;
+    border: 1px solid rgba(255, 255, 255, .25); background: rgba(10, 11, 17, .55); color: #F5F4EE; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cover-video button svg { width: 16px; height: 16px; fill: currentColor; }
   #shop .sub { margin-top: 6px; font-size: 15px; color: var(--text-3); }
   #shop .sub:first-of-type { margin-top: 10px; }
   .shop-h { margin: 30px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--champ-l); }
@@ -645,8 +659,10 @@
       }
     }
 
-    show('pro');
-    finish();
+    // The cover video (176) goes in before the card shows, so nothing moves.
+    var shownPro = function () { show('pro'); finish(); };
+    if (card.id) addCoverVideo('public_pro_page_videos', { p_pro: card.id }, $('pro'), name, shownPro);
+    else shownPro();
   }
 
   // ---- A shop's page (Shops plan 1.3, migration 119) ----
@@ -993,8 +1009,11 @@
       note.textContent = taking ? 'Once you have the app, open this link again or search for ' + name + ' to book.' : '';
     }
 
-    show('shop');
-    finish();
+    // The cover video (176) goes in before the card shows, so nothing moves.
+    var shownShop = function () { show('shop'); finish(); };
+    if (pro && pro.pro_id) addCoverVideo('public_pro_page_videos', { p_pro: pro.pro_id }, $('shop'), proName, shownShop);
+    else if (!pro && shop.id) addCoverVideo('public_shop_videos', { p_shop: shop.id }, $('shop'), name, shownShop);
+    else shownShop();
   }
 
   function monogram(name) {
@@ -1037,7 +1056,9 @@
     if (!l || !num) return null;
     var parts = ['Establishment license ' + num];
     if (licClean(l.establishment_address)) parts.push(licClean(l.establishment_address));
-    if (licClean(l.establishment_phone)) parts.push(licClean(l.establishment_phone));
+    // The phone on file with the state: Florida only, where the law requires it (owner, Dec 8 2026).
+    var lst = licClean(l.state_code != null ? l.state_code : l.state).toUpperCase();
+    if (lst === 'FL' && licClean(l.establishment_phone)) parts.push(licClean(l.establishment_phone));
     return parts.join(', ');
   }
   function cardLicenseLines(card) {
@@ -1076,6 +1097,91 @@
   // A demo or test pro's address (the generator's marker): not found, and
   // no need to ask the database.
   if (document.querySelector('meta[name="booknstyle:page"][content="not-found"]')) { showGeneric(true); return; }
+
+  // A cover video (176) at the top of a pro's or shop's card: the clip's
+  // still first, then a silent loop while at least half of it is in view
+  // and the page is open. Reduced motion: the still, with a play button.
+  // Low Power Mode on an iPhone (or any refused autoplay): play() is turned
+  // down, and the still stays. Only files in BookNStyle's own pro-videos
+  // storage are used; everything is built as elements, never as markup.
+  // It is put in BEFORE the card shows (shown() is called after), waiting at
+  // most COVER_WAIT_MS for the answer; one that comes later is left out, so
+  // nothing on the card ever moves.
+  var VIDEO_PATH = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(mp4|jpg)$/i;
+  var PLAY_ICON = 'M8 5v14l11-7z';
+  var PAUSE_ICON = 'M7 5h4v14H7zM13 5h4v14h-4z';
+  var COVER_WAIT_MS = 800;
+  function addCoverVideo(fn, params, view, name, shown) {
+    var VIDEO_PREFIX = SUPABASE_URL + '/storage/v1/object/public/pro-videos/';
+    var done = false;
+    function showNow() { if (!done) { done = true; shown(); } }
+    setTimeout(showNow, COVER_WAIT_MS);
+    rpc(fn, params).then(function (rows) {
+      // The timer stays: if anything below fails, the card still shows.
+      if (done) return;
+      var cover = Array.isArray(rows) ? rows.filter(function (r) { return r && r.kind === 'cover'; })[0] : null;
+      if (!cover || !VIDEO_PATH.test(cover.video_path || '') || !VIDEO_PATH.test(cover.poster_path || '')) { showNow(); return; }
+      var box = document.createElement('div');
+      box.className = 'cover-video' + (fn === 'public_shop_videos' ? ' cover-video--shop' : '');
+      var video = document.createElement('video');
+      video.muted = true;
+      video.defaultMuted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.setAttribute('muted', '');
+      video.setAttribute('playsinline', '');
+      video.setAttribute('preload', 'metadata');
+      video.setAttribute('disablepictureinpicture', '');
+      video.setAttribute('disableremoteplayback', '');
+      video.setAttribute('aria-label', 'Short silent video from ' + name);
+      video.poster = VIDEO_PREFIX + cover.poster_path;
+      video.src = VIDEO_PREFIX + cover.video_path;
+      var button = document.createElement('button');
+      button.type = 'button';
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      var icon = document.createElementNS(ns, 'path');
+      svg.appendChild(icon);
+      button.appendChild(svg);
+      box.appendChild(video);
+      box.appendChild(button);
+      var old = view.querySelector('.shop-cover');
+      if (old) old.parentNode.removeChild(old);
+      view.insertBefore(box, view.firstChild);
+      showNow();
+
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var wanted = !reduce;
+      var inView = true;
+      function setButton() {
+        var playing = !video.paused;
+        icon.setAttribute('d', playing ? PAUSE_ICON : PLAY_ICON);
+        button.setAttribute('aria-label', (playing ? 'Pause video' : 'Play video'));
+      }
+      function update() {
+        if (wanted && inView && !document.hidden) {
+          var p = video.play();
+          if (p && p.catch) p.catch(function () { wanted = false; setButton(); });
+        } else {
+          video.pause();
+        }
+      }
+      video.addEventListener('play', setButton);
+      video.addEventListener('pause', setButton);
+      button.addEventListener('click', function () { wanted = video.paused; update(); });
+      document.addEventListener('visibilitychange', update);
+      if ('IntersectionObserver' in window) {
+        new IntersectionObserver(function (entries) {
+          inView = entries[0].intersectionRatio >= 0.5;
+          update();
+        }, { threshold: [0, 0.5, 1] }).observe(box);
+      }
+      setButton();
+      update();
+    });
+  }
 
   function rpc(name, body) {
     return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {

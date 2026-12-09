@@ -86,16 +86,16 @@ async function copyStatic(from, to) {
 // Link-preview image (1200×630, the size iMessage and every social app use for
 // a large card), in the website's look: the ground, frame and type of
 // booknstyle.com's own share image (web/site/assets/og.png). Navy with a soft
-// champagne glow, a thin champagne frame, the pro's name in Bodoni Moda with
+// champagne glow, a thin champagne frame, the pro's name in Ibarra Real Nova with
 // the gold gradient, tracked Inter eyebrows, thin gold rules, and the B mark
 // with the spaced BOOKNSTYLE wordmark.
 // ---------------------------------------------------------------------------
-const FONT_FILES = ['Inter-400.ttf', 'Inter-600.ttf', 'BodoniModa_28pt-Medium.ttf', 'BodoniModa_28pt-MediumItalic.ttf']
+const FONT_FILES = ['Inter-400.ttf', 'Inter-600.ttf', 'IbarraRealNova-Medium.ttf', 'IbarraRealNova-MediumItalic.ttf']
   .map((f) => path.join(ROOT, 'fonts', f));
 const FONT = { fontFiles: FONT_FILES, loadSystemFonts: false, defaultFontFamily: 'Inter' };
 
 // Type styles. spacing is letter-spacing in em, as in the website's CSS.
-const SERIF = { family: 'Bodoni Moda 28pt', weight: 500, spacing: -0.01 };
+const SERIF = { family: 'Ibarra Real Nova', weight: 500, spacing: -0.01 }; // resvg knows a font by its typographic family (name ID 16)
 const SERIF_ITALIC = { ...SERIF, style: 'italic' };
 const EYEBROW = { family: 'Inter', weight: 600, spacing: 0.24 };
 const TRACKED = { family: 'Inter', weight: 600, spacing: 0.13 };
@@ -125,11 +125,11 @@ function ink(text, f) {
 }
 const textWidth = (text, f, size) => (ink(text, f).right * size) / 100;
 
-// Bodoni Moda has the letters of most Latin-script names (é, ñ, ø, ł, ș), but
-// not Vietnamese, Greek or Cyrillic ones (ư, ễ, Д). resvg would then draw the
-// line in Inter anyway, or pile loose accents onto Bodoni letters, so a name
-// with a letter only Inter has is set in Inter, all of it. (If a font file
-// can't be read, every name stays in Bodoni, as before this check.)
+// Ibarra Real Nova has the letters of most Latin-script names (é, ñ, ø, ł, ș),
+// but not Vietnamese, Greek or Cyrillic ones (ư, ễ, Д). resvg would then draw
+// the line in Inter anyway, or pile loose accents onto serif letters, so a
+// name with a letter only Inter has is set in Inter, all of it. (If a font
+// file can't be read, every name stays in the serif, as before this check.)
 function charsOf(file) { // the font's Windows Unicode cmap (format 4)
   let font;
   try {
@@ -163,7 +163,7 @@ function charsOf(file) { // the font's Windows Unicode cmap (format 4)
   }
   return chars;
 }
-const SERIF_CHARS = charsOf(path.join(ROOT, 'fonts', 'BodoniModa_28pt-Medium.ttf'));
+const SERIF_CHARS = charsOf(path.join(ROOT, 'fonts', 'IbarraRealNova-Medium.ttf'));
 const SANS_CHARS = charsOf(path.join(ROOT, 'fonts', 'Inter-400.ttf'));
 const NAME_SANS = { family: 'Inter', weight: 400, spacing: -0.02 };
 const nameStyle = (name) => (SERIF_CHARS && SANS_CHARS && Array.from(name).some((ch) =>
@@ -468,7 +468,11 @@ async function previewImage(card, markUri) {
 const DEFAULT_CARD_LINE = 'NOW BOOKING';
 function defaultImage(markUri) {
   const mark = { width: 80, height: 73, gap: 24 }; // the B mark at the wordmark's cap height
-  const left = Math.round(600 - (mark.width + mark.gap + textWidth('BookNStyle', SERIF, 98)) / 2);
+  // The wordmark's capitals exactly as tall as the B mark, as in the brand
+  // art (brand/BookNStyle-Logo.png): Ibarra's capitals are about two thirds
+  // of its size, so about 108.5 (98 was Bodoni Moda's size for the same height).
+  const wordSize = Math.round(((mark.height * 100) / ink('B', SERIF).above) * 10) / 10;
+  const left = Math.round(600 - (mark.width + mark.gap + textWidth('BookNStyle', SERIF, wordSize)) / 2);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
     ${GROUND_DEFS}
@@ -476,7 +480,7 @@ function defaultImage(markUri) {
   </defs>
   ${GROUND}
   <image href="${markUri}" x="${left}" y="151" width="${mark.width}" height="${mark.height}"/>
-  <text x="${left + mark.width + mark.gap}" y="224" ${type(SERIF, 98)} fill="url(#gold)">BookNStyle</text>
+  <text x="${left + mark.width + mark.gap}" y="224" ${type(SERIF, wordSize)} fill="url(#gold)">BookNStyle</text>
   <text x="600" y="381" text-anchor="middle" ${type(SERIF, 58)} fill="#F5F4EE">Book the beauty pros <tspan ${type(SERIF_ITALIC, 58)} fill="#DFB990">near you.</tspan></text>
   <rect x="540" y="428" width="121" height="1" fill="#C8956A"/>
   <text x="600" y="475" text-anchor="middle" ${type(TRACKED, 18)} fill="#DFB990">${esc(DEFAULT_CARD_LINE)}</text>

@@ -1,0 +1,178 @@
+/* The share kit page (/sign/): the page itself, the door sign and chair card
+   (drawn at print size, scaled down to preview), and what prints.
+   Display type: Ibarra Real Nova (SIL OFL 1.1, webfonts/OFL-IbarraRealNova.txt),
+   regular, with its italic for the accent words (owner, Dec 8 2026). Self
+   hosted here, subset to Latin; no font CDN. The folder is webfonts/, not
+   fonts/: the site build skips any folder named fonts (generate.mjs). */
+
+@font-face {
+  font-family: "Ibarra Real Nova"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("webfonts/ibarra-real-nova.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Ibarra Real Nova"; font-style: italic; font-weight: 400 700; font-display: swap;
+  src: url("webfonts/ibarra-real-nova-italic.woff2") format("woff2");
+}
+:root { --kit-serif: "Ibarra Real Nova", "Iowan Old Style", Georgia, serif; }
+
+/* ==========================================================================
+   The page
+   ========================================================================== */
+.kit-top { position: relative; z-index: 1; padding: calc(18px + env(safe-area-inset-top, 0px)) 18px 0; }
+/* The logo always sits in its glass pill, top left. */
+.kit-pill {
+  display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 17px; border-radius: 999px;
+  background: rgba(255, 255, 255, .06); background-image: linear-gradient(rgba(200, 149, 106, .12), rgba(200, 149, 106, .12));
+  box-shadow: inset 0 0 0 1px rgba(200, 149, 106, .45), inset 0 1px 0 rgba(255, 255, 255, .12), 0 8px 24px rgba(0, 0, 0, .25);
+  -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+}
+.kit-pill img { display: block; height: 22px; width: auto; }
+
+.kit { position: relative; z-index: 1; max-width: 560px; margin: 0 auto; padding: 22px 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+.kit-intro { text-align: center; margin: 8px 0 22px; }
+.kit-intro h1 { font-family: var(--kit-serif); font-weight: 400; font-size: 38px; line-height: 1.08; }
+.kit-intro h1 em { font-style: italic; padding-right: .06em; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kit-intro .eyebrow { justify-content: center; }
+
+.kit-card {
+  background: linear-gradient(180deg, rgba(29, 32, 56, .9), rgba(22, 24, 43, .96));
+  border: 1px solid var(--line); border-radius: 26px; padding: 22px 18px; margin-bottom: 18px;
+  box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .7);
+}
+.kit-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.kit-head h2 { margin: 0; font-family: var(--kit-serif); font-weight: 400; font-size: 26px; line-height: 1.1; }
+
+.field { display: block; margin-bottom: 14px; }
+.field span { display: block; font-size: 13px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+.field small { font-weight: 400; color: var(--text-3); font-size: 12px; }
+.field input {
+  width: 100%; height: 48px; border-radius: 14px; padding: 0 14px; font: 16px var(--sans); color: var(--text);
+  background: var(--field); border: 1px solid var(--field-line); outline: none;
+}
+.field input:focus { border-color: var(--champ-l); }
+.field input::placeholder { color: var(--text-3); }
+.kit-link { margin: 4px 0 0; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+.kit-link strong { color: var(--text-2); font-weight: 600; }
+
+/* Light / Navy */
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); background: rgba(10, 11, 17, .45); flex: none; }
+.seg button {
+  appearance: none; border: 0; cursor: pointer; font: 600 14px var(--sans); color: var(--text-2); background: transparent;
+  padding: 8px 16px; border-radius: 999px; min-height: 36px; transition: background-color .25s, color .25s;
+}
+.seg button[aria-checked="true"] { background: var(--grad-gold); color: var(--ink-text); }
+
+.preview { position: relative; margin: 0 auto 16px; border-radius: 10px; overflow: hidden; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .8); }
+.preview--card { max-width: 300px; }
+.preview > .sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+.btn--block + .note, .note { margin: 10px 0 0; font-size: 13px; color: var(--text-3); text-align: center; line-height: 1.5; }
+.note--left { text-align: left; margin: 0 0 14px; }
+.btn[disabled] { opacity: .55; cursor: default; pointer-events: none; }
+
+.story { margin: 0 0 26px; }
+.story canvas { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto 14px; border-radius: 16px; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .8); }
+.openings { border: 0; padding: 0; margin: 0 0 6px; }
+.openings legend { font-size: 13px; font-weight: 600; color: var(--text-2); margin-bottom: 8px; padding: 0; }
+.open-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.open-row input {
+  width: 100%; height: 44px; border-radius: 12px; padding: 0 12px; font: 16px var(--sans); color: var(--text);
+  background: var(--field); border: 1px solid var(--field-line); outline: none; min-width: 0;
+}
+.open-row input:focus { border-color: var(--champ-l); }
+.open-row input::placeholder { color: var(--text-3); }
+
+#print-area { display: none; }
+
+/* ==========================================================================
+   The signs (drawn at print size: 96 CSS px to the inch)
+   ========================================================================== */
+.sheet {
+  --cream: #F5F4EE; --paper: #FAFAF7; --champ-d: #A87A52;
+  --grad-gold-ink: linear-gradient(100deg, #9A6A43, #B5825A 50%, #8A5F3C);
+  position: relative; overflow: hidden; font-family: var(--sans); -webkit-font-smoothing: antialiased; line-height: 1.2;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; text-align: left;
+}
+.sheet * { box-sizing: border-box; margin: 0; padding: 0; }
+.sheet--door { width: 816px; height: 1056px; }
+.sheet--chair { width: 384px; height: 576px; }
+.sheet .serif { font-family: var(--kit-serif); font-weight: 400; font-style: normal; }
+.sheet .it { font-style: italic; padding-right: .06em; }
+.sheet .gold { background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sheet .gold-ink { background: var(--grad-gold-ink); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sheet .eyebrow { display: block; margin: 0; font-weight: 600; letter-spacing: .26em; text-transform: uppercase; }
+.sheet .abs { position: absolute; }
+.sheet .center { position: absolute; left: 0; right: 0; text-align: center; }
+.sheet .fit { white-space: nowrap; display: inline-block; }
+.sheet .frame { position: absolute; border: 1px solid rgba(200, 149, 106, .45); pointer-events: none; }
+.sheet .rule { height: 1px; background: linear-gradient(90deg, rgba(200, 149, 106, 0), var(--champ), rgba(200, 149, 106, 0)); }
+.sheet .qr-card { position: absolute; border-radius: 22px; }
+.sheet .qr-card svg { display: block; width: 100%; height: 100%; }
+.sheet .spark { position: absolute; }
+.sheet .spark svg { display: block; width: 100%; height: 100%; }
+
+/* The logo in its glass pill (lib/brandMark.ts) */
+.sheet .pill { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 999px; overflow: hidden; }
+.sheet .pill img { display: block; position: relative; }
+.sheet .pill::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 55%); opacity: .5; }
+.sheet .pill::after { content: ""; position: absolute; top: -20%; bottom: -20%; width: 28%; left: 58%; transform: skewX(-18deg); background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .28), rgba(255, 255, 255, 0)); }
+.sheet--light .pill { background: rgba(255, 255, 255, .55); background-image: linear-gradient(rgba(200, 149, 106, .10), rgba(200, 149, 106, .10)); box-shadow: inset 0 0 0 1px rgba(200, 149, 106, .42), 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 18px rgba(22, 24, 43, .06); }
+.sheet--navy .pill { background: rgba(255, 255, 255, .06); background-image: linear-gradient(rgba(200, 149, 106, .12), rgba(200, 149, 106, .12)); box-shadow: inset 0 0 0 1px rgba(200, 149, 106, .45), 0 1px 0 rgba(255, 255, 255, .12) inset, 0 8px 24px rgba(0, 0, 0, .25); }
+.sheet--navy .pill::before { opacity: .14; }
+.sheet--navy .pill::after { background: linear-gradient(90deg, rgba(255, 240, 220, 0), rgba(255, 240, 220, .16), rgba(255, 240, 220, 0)); }
+
+/* Light */
+.sheet--light { color: var(--navy); }
+.sheet--light .muted, .sheet--light .foot { color: #4A4C5E; }
+.sheet--light .eyebrow { color: var(--champ-d); }
+.sheet--light .qr-card { background: #FFFFFF; box-shadow: 0 0 0 1px rgba(200, 149, 106, .45), 0 24px 60px rgba(22, 24, 43, .10); }
+.sheet--light .suite { border: 1px solid rgba(200, 149, 106, .55); background: rgba(255, 255, 255, .6); color: var(--navy); }
+.sheet--light .suite .line { border-bottom: 1.5px solid rgba(22, 24, 43, .45); }
+.sheet--door.sheet--light { background:
+  radial-gradient(70% 45% at 85% 0%, rgba(223, 185, 144, .30), rgba(223, 185, 144, 0) 70%),
+  radial-gradient(60% 40% at 0% 100%, rgba(200, 149, 106, .18), rgba(200, 149, 106, 0) 70%),
+  linear-gradient(180deg, #FBFAF6, #F4EFE6); }
+.sheet--chair.sheet--light { background: radial-gradient(90% 50% at 90% 0%, rgba(223, 185, 144, .32), rgba(223, 185, 144, 0) 70%), linear-gradient(180deg, #FBFAF6, #F3EEE4); }
+.sheet--chair.sheet--light .qr-card { box-shadow: 0 0 0 1px rgba(200, 149, 106, .45), 0 14px 34px rgba(22, 24, 43, .10); }
+
+/* Navy */
+.sheet--navy { color: var(--cream); }
+.sheet--navy .muted { color: rgba(245, 244, 238, .72); }
+.sheet--navy .foot { color: rgba(245, 244, 238, .62); }
+.sheet--navy .eyebrow { color: var(--champ-l); }
+.sheet--navy .qr-card { background: #F5F4EE; box-shadow: 0 0 0 1px rgba(223, 185, 144, .6), 0 0 0 10px rgba(200, 149, 106, .10), 0 30px 70px rgba(0, 0, 0, .45); }
+.sheet--navy .suite { border: 1px solid rgba(223, 185, 144, .5); background: rgba(255, 255, 255, .04); color: var(--cream); }
+.sheet--navy .suite .line { border-bottom: 1.5px solid rgba(245, 244, 238, .5); }
+.sheet--door.sheet--navy { background:
+  radial-gradient(80% 50% at 80% -5%, rgba(200, 149, 106, .28), rgba(200, 149, 106, 0) 65%),
+  radial-gradient(60% 40% at 10% 105%, rgba(223, 185, 144, .14), rgba(223, 185, 144, 0) 70%),
+  radial-gradient(120% 80% at 50% 40%, #1D2038, #0F111B 75%); }
+.sheet--chair.sheet--navy { background: radial-gradient(90% 50% at 85% -5%, rgba(200, 149, 106, .30), rgba(200, 149, 106, 0) 65%), radial-gradient(120% 80% at 50% 45%, #1D2038, #0F111B 75%); }
+.sheet--chair.sheet--navy .qr-card { box-shadow: 0 0 0 1px rgba(223, 185, 144, .6), 0 0 0 7px rgba(200, 149, 106, .10), 0 18px 40px rgba(0, 0, 0, .45); }
+
+.sheet .suite { position: absolute; display: flex; align-items: center; gap: 14px; border-radius: 16px; }
+
+/* Two chair cards on one letter page, with cut marks */
+.chair-page { position: relative; width: 816px; height: 1056px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.chair-page .pair { position: absolute; left: 24px; top: 72px; display: flex; }
+/* Cut marks are borders, not fills, so they print with background graphics off. */
+.chair-page .cut { position: absolute; border: 0 solid #9A9BA6; }
+.chair-page .cut--v { width: 0; height: 30px; border-left-width: .75px; }
+.chair-page .cut--h { height: 0; width: 18px; border-top-width: .75px; }
+
+/* ==========================================================================
+   Print: only the chosen sheet, at full size
+   ========================================================================== */
+@media print {
+  html, body { background: #fff !important; min-height: 0 !important; height: auto !important; }
+  body::before, body::after { display: none !important; }
+  .kit-top, .kit { display: none !important; }
+  #print-area { display: block !important; position: static; }
+  #print-area > * { break-inside: avoid; page-break-inside: avoid; }
+  #print-area .sheet--door, #print-area .chair-page { height: 10.98in; }
+  .sheet .qr-card, .sheet .pill { box-shadow: inset 0 0 0 1px rgba(200, 149, 106, .45) !important; }
+  .sheet--navy .qr-card { box-shadow: 0 0 0 1px rgba(223, 185, 144, .6), 0 0 0 10px rgba(200, 149, 106, .10) !important; }
+  /* Gradient-clipped text prints as solid blocks in some print engines: a flat champagne on paper. */
+  .sheet .gold-ink { background: none !important; color: #A87A52 !important; -webkit-text-fill-color: #A87A52; }
+  .sheet .gold { background: none !important; color: #DFB990 !important; -webkit-text-fill-color: #DFB990; }
+}

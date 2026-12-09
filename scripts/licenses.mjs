@@ -38,7 +38,9 @@ export function massageLicenseLine(l) {
 export function establishmentLine(l) {
   const num = clean(l?.establishment_license_number);
   if (!l || !num) return null;
-  const rest = [clean(l.establishment_address), clean(l.establishment_phone)].filter(Boolean);
+  // The phone on file with the state: Florida only, where the law requires it (owner, Dec 8 2026).
+  const fl = clean(l.state_code ?? l.state).toUpperCase() === 'FL';
+  const rest = [clean(l.establishment_address), fl ? clean(l.establishment_phone) : ''].filter(Boolean);
   return [`Establishment license ${num}`, ...rest].join(', ');
 }
 

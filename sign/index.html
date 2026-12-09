@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Your signs and stories · BookNStyle</title>
+<meta name="description" content="A door sign, a chair card and story images with your own booking code.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!--
+  The share kit: https://app.booknstyle.com/sign/?link=<booking link>&name=<name>
+  (owner approved Dec 8 2026). The app opens it from Bring your clients (a
+  pro) and from the shop's link card (a shop or a team pro); see
+  lib/shareKit.ts in the app repository, the one place that decides which
+  link the code opens.
+
+  Everything is drawn here, on the phone: no network calls, no database, no
+  trackers. The QR code comes from qr.js (vendored node-qrcode, MIT), the
+  look and fonts from this site (/assets/). Only this origin's scripts run
+  (no inline script), so the policy needs no hashes.
+
+  The page prints one thing at a time: a letter-size door sign, or two
+  4 x 6 in. chair cards on one letter page. Story images are 1080 x 1920
+  PNGs drawn on a canvas.
+
+  Display type: Ibarra Real Nova with its italic for accent words (owner,
+  Dec 8 2026), self hosted in /sign/webfonts/. Owner rules: no prices, no long
+  dashes, no other app's name.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0A0B11">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/img/mark.png">
+<link rel="preload" href="/sign/webfonts/ibarra-real-nova.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/sign/webfonts/ibarra-real-nova-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/webfonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/editorial.css">
+<link rel="stylesheet" href="/sign/sign.css?v=20261208">
+<style id="page-size">@page { size: letter portrait; margin: 0; }</style>
+</head>
+<body>
+  <header class="kit-top">
+    <span class="kit-pill"><img src="/img/logo-on-navy.png" alt="BookNStyle"></span>
+  </header>
+
+  <main class="kit">
+    <section class="kit-intro">
+      <p class="eyebrow">Your share kit</p>
+      <h1>Signs and <em>stories</em></h1>
+      <p class="sub">A sign for your door, a card for your chair and story images. Each one has your own code. Clients scan it and book you.</p>
+    </section>
+
+    <!-- No usable link (opened without the app): one calm line, nothing to tap. -->
+    <section class="kit-card" id="no-link" hidden>
+      <p class="sub">Open this page from the BookNStyle app, from your QR code or your Instagram Story tab.</p>
+    </section>
+
+    <div id="kit" hidden>
+      <!-- The app's "Print a door sign or chair card" opens #signs: the details first, then the door sign. -->
+      <section class="kit-card kit-fields" id="signs" aria-label="Your details">
+        <label class="field">
+          <span>Name on your signs</span>
+          <input id="f-name" type="text" autocomplete="off" maxlength="40" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>Suite number <small>(optional)</small></span>
+          <input id="f-suite" type="text" autocomplete="off" maxlength="6" inputmode="text" placeholder="Leave blank to write it in">
+        </label>
+        <p class="kit-link">Your code opens <strong id="link-text"></strong></p>
+      </section>
+
+      <!-- Door sign -->
+      <section class="kit-card" aria-labelledby="door-title">
+        <div class="kit-head">
+          <h2 id="door-title">Door sign</h2>
+          <div class="seg" role="radiogroup" aria-label="Door sign color" data-for="door">
+            <button type="button" role="radio" data-theme="light">Light</button>
+            <button type="button" role="radio" data-theme="navy">Navy</button>
+          </div>
+        </div>
+        <div class="preview" id="door-preview" data-w="816" data-h="1056"></div>
+        <button type="button" class="btn btn--gold btn--block" data-print="door">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>
+          <span>Print door sign</span>
+        </button>
+        <p class="note">Letter size paper. To keep a copy, choose Save as PDF in the print options. No print options? Open your browser's menu or Share button and choose Print.</p>
+      </section>
+
+      <!-- Chair card -->
+      <section class="kit-card" aria-labelledby="chair-title">
+        <div class="kit-head">
+          <h2 id="chair-title">Chair card</h2>
+          <div class="seg" role="radiogroup" aria-label="Chair card color" data-for="chair">
+            <button type="button" role="radio" data-theme="light">Light</button>
+            <button type="button" role="radio" data-theme="navy">Navy</button>
+          </div>
+        </div>
+        <div class="preview preview--card" id="chair-preview" data-w="384" data-h="576"></div>
+        <button type="button" class="btn btn--gold btn--block" data-print="chair">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>
+          <span>Print chair cards</span>
+        </button>
+        <p class="note">Two 4 x 6 in. cards on one letter page. Cut on the marks and set one in a small frame at your chair. No print options? Open your browser's menu or Share button and choose Print.</p>
+      </section>
+
+      <!-- Stories (the app's Instagram Story tab opens #stories) -->
+      <section class="kit-card" id="stories" aria-labelledby="story-title">
+        <div class="kit-head">
+          <h2 id="story-title">Story images</h2>
+        </div>
+        <p class="note note--left">Save one, post it to your Instagram or TikTok story, then add your link with a link sticker where the arrow points.</p>
+
+        <div class="story" data-story="1">
+          <canvas width="1080" height="1920" aria-label="Story image: Book with me"></canvas>
+          <button type="button" class="btn btn--gold btn--block" data-save="1"><span>Save image</span></button>
+        </div>
+
+        <div class="story" data-story="2">
+          <canvas width="1080" height="1920" aria-label="Story image: New openings"></canvas>
+          <fieldset class="openings">
+            <legend>Your open times</legend>
+            <div id="openings"></div>
+            <p class="note note--left">Rows with no time are left off the image.</p>
+          </fieldset>
+          <button type="button" class="btn btn--gold btn--block" data-save="2" disabled aria-describedby="save-2-note"><span>Save image</span></button>
+          <p class="note" id="save-2-note">Type at least one time to save this image.</p>
+        </div>
+
+        <div class="story" data-story="3">
+          <canvas width="1080" height="1920" aria-label="Story image: Now booking"></canvas>
+          <label class="field">
+            <span>What you do <small>(optional)</small></span>
+            <input id="f-what" type="text" autocomplete="off" maxlength="34" placeholder="Silk press, color and cuts">
+          </label>
+          <button type="button" class="btn btn--gold btn--block" data-save="3"><span>Save image</span></button>
+        </div>
+        <p class="note" id="save-status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <footer>BookNStyle · <a href="https://booknstyle.com/">booknstyle.com</a></footer>
+  </main>
+
+  <!-- What prints: filled in by sign.js, hidden on screen. -->
+  <div id="print-area" aria-hidden="true"></div>
+
+  <script src="/sign/qr.js?v=20261208"></script>
+  <script src="/sign/link.js?v=20261208"></script>
+  <script src="/sign/sign.js?v=20261208"></script>
+</body>
+</html>

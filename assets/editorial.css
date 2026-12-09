@@ -8,8 +8,8 @@
    have strict Content-Security-Policies (default-src 'none') that only allow
    this site, and since Oct 30 2026 the booking page uses it too, for a
    quicker first view on cellular (owner, R24). So the fonts live here
-   (webfonts/: the same Bodoni Moda and Inter files Google Fonts served, so
-   the type looks identical), and the film grain is grain.svg, not a data:
+   (webfonts/: Ibarra Real Nova, the app's own cut, and the same Inter files
+   Google Fonts served, so the type looks identical), and the film grain is grain.svg, not a data:
    image.
    Both fonts are under the SIL Open Font License (webfonts/OFL-*.txt).
 
@@ -22,28 +22,35 @@
 /* ==========================================================================
    Fonts
    ========================================================================== */
-/* Bodoni Moda italic, latin-ext */
+/* Ibarra Real Nova (the brand serif since Dec 8 2026, in place of Bodoni
+   Moda; the app draws the same cut). One static Medium cut (weight 500) and
+   its italic, made from the official variable fonts (google/fonts
+   ofl/ibarrarealnova) and split like Google Fonts' own files: a page loads
+   latin-ext only when it shows such a letter. Declared for weights 400 to
+   700, so every serif line on these pages is drawn in this one firm,
+   readable cut, never a thinner one or a faked bold. */
+/* Ibarra Real Nova italic, latin-ext */
 @font-face {
-  font-family: "Bodoni Moda"; font-style: italic; font-weight: 400 500; font-display: swap;
-  src: url("webfonts/bodoni-moda-italic-latin-ext.woff2") format("woff2");
+  font-family: "Ibarra Real Nova"; font-style: italic; font-weight: 400 700; font-display: swap;
+  src: url("webfonts/ibarra-real-nova-italic-latin-ext.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
-/* Bodoni Moda italic, latin */
+/* Ibarra Real Nova italic, latin */
 @font-face {
-  font-family: "Bodoni Moda"; font-style: italic; font-weight: 400 500; font-display: swap;
-  src: url("webfonts/bodoni-moda-italic-latin.woff2") format("woff2");
+  font-family: "Ibarra Real Nova"; font-style: italic; font-weight: 400 700; font-display: swap;
+  src: url("webfonts/ibarra-real-nova-italic-latin.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
-/* Bodoni Moda normal, latin-ext */
+/* Ibarra Real Nova normal, latin-ext */
 @font-face {
-  font-family: "Bodoni Moda"; font-style: normal; font-weight: 400 500; font-display: swap;
-  src: url("webfonts/bodoni-moda-latin-ext.woff2") format("woff2");
+  font-family: "Ibarra Real Nova"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("webfonts/ibarra-real-nova-latin-ext.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
-/* Bodoni Moda normal, latin */
+/* Ibarra Real Nova normal, latin */
 @font-face {
-  font-family: "Bodoni Moda"; font-style: normal; font-weight: 400 500; font-display: swap;
-  src: url("webfonts/bodoni-moda-latin.woff2") format("woff2");
+  font-family: "Ibarra Real Nova"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("webfonts/ibarra-real-nova-latin.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 /* Inter normal, cyrillic-ext */
@@ -101,7 +108,7 @@
   --field: rgba(10, 11, 17, .55); --field-line: rgba(245, 244, 238, .14);
   --grad-gold: linear-gradient(135deg, #EACBA5 0%, #D7A97E 38%, #C8956A 62%, #B5825A 100%);
   --grad-gold-text: linear-gradient(100deg, #F0D3AE 0%, #DFB990 35%, #C8956A 70%, #E7C59D 100%);
-  --serif: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
+  --serif: "Ibarra Real Nova", "Baskerville", "Baskerville Old Face", Georgia, serif;
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   color-scheme: dark;
