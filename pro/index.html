@@ -108,6 +108,7 @@
   }
   .link:hover { text-decoration-color: currentColor; }
   .hint { font-size: 13px; color: var(--text-3); }
+  .free-until { font-weight: 600; }
   .divider {
     display: flex; align-items: center; gap: 14px; margin: 24px 0;
     color: var(--text-3); font-size: 12px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase;
@@ -302,6 +303,7 @@
 
           <!-- No plan -->
           <form id="plan-choose" class="stack" novalidate hidden>
+            <p id="free-until" class="free-until" hidden></p>
             <p id="choose-pitch">Zero commission on your services. Your own booking link, payouts to your bank and your rules, in one plan.</p>
             <fieldset>
               <legend>Choose a plan</legend>

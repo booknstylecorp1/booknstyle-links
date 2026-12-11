@@ -41,6 +41,13 @@
     : 'Don’t have the app on this phone? Get BookNStyle on the App Store, then sign in.';
 
   var ACTIVE = ['active', 'trialing'];
+  // The free-days version of this page (Android plan step 1 item 2, migration
+  // 270): scripts/switch-free-days.sh looks for this marker before the free
+  // days can be switched on.
+  var FREE_DAYS_WEB = 'free-days-web-1';
+  // Stripe's first charge is at least 49 hours out (its 48-hour floor, the
+  // checkout function's rule, _shared/freeDaysCheckout.ts).
+  var MIN_FIRST_CHARGE_MS = 49 * 3600 * 1000;
   var PROBLEM = ['past_due', 'unpaid', 'incomplete'];
   var PRICES = {
     monthly: { label: '$20', per: '/month + tax', then: ' Then $20 plus tax each month on that same date.' },
@@ -76,7 +83,9 @@
   function longDate(value) {
     var d = value instanceof Date ? value : new Date(value);
     if (isNaN(d.getTime())) return '';
-    return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    // New York time: the free days end at 11:59 PM there (270), so the day
+    // shown is the same one the app and the emails show.
+    return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
   }
   // The free month ends on the same calendar day next month (clamped to the
   // month's last day). Same rule as the app and the checkout function.
@@ -88,6 +97,60 @@
     var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     d.setDate(Math.min(day, last));
     return d;
+  }
+
+  // The first 30 days with no card (270): 'trialing' with no plan bought
+  // behind it. Not "nothing to pay here": the plan choice shows, and the
+  // first charge is the day the free days end.
+  function onFreeDaysOnly(p) {
+    return !!p && !p.source && !p.plan && (p.free_days_state === 'running' || p.free_days_state === 'waiting');
+  }
+  function planBought(p) {
+    return !!p && ACTIVE.indexOf(p.status) >= 0 && !onFreeDaysOnly(p);
+  }
+  // 11:59:59 PM New York time on the 30th day after today's New York date:
+  // the server's freeDaysEndFor (270's pro_free_days_end_for), both clock changes.
+  function nyParts(ms) {
+    var o = {};
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date(ms)).forEach(function (x) { o[x.type] = Number(x.value); });
+    return o;
+  }
+  function freeDaysEndFor(ms) {
+    var p = nyParts(ms);
+    var wall = Date.UTC(p.year, p.month - 1, p.day + 30, 23, 59, 59);
+    var guess = wall + 5 * 3600000;
+    var q = nyParts(guess);
+    return new Date(guess - (Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second) - wall));
+  }
+  // When the first charge would be if the plan started now: the free days'
+  // end (or, before the page is live, the date they would end if they began
+  // today), never sooner than 49 hours from now.
+  function firstChargeDate() {
+    var end = plan && plan.free_days_ends_at ? new Date(plan.free_days_ends_at) : null;
+    if (!end || isNaN(end.getTime())) end = freeDaysEndFor(Date.now());
+    var floor = new Date(Date.now() + MIN_FIRST_CHARGE_MS);
+    return end < floor ? floor : end;
+  }
+  function freeDaysRunning() {
+    return !!(plan && plan.free_days_state === 'running' && longDate(plan.free_days_ends_at));
+  }
+  // The line above the plan choice (shown once; the fine print only gives
+  // the charge date). Before the page is live the 30 days have not started.
+  function freeUntilText() {
+    if (!freeDaysRunning()) return 'Your 30 free days start the day your page goes live.';
+    return 'Free until ' + longDate(plan.free_days_ends_at) + '.';
+  }
+  // The fine print: when the first charge would be. Running: the day the
+  // free days end. Not live yet: starting a plan now counts the 30 days
+  // from today (the server's rule, freeDaysCheckout.ts), so say so.
+  function firstChargeText() {
+    var when = longDate(firstChargeDate());
+    return freeDaysRunning()
+      ? 'You won’t be charged until ' + when + '.'
+      : 'If you start your plan now, your 30 days count from today: you won’t be charged until ' + when + '.';
   }
 
   // What Stripe sent the pro back with, read once and then cleared from the
@@ -274,19 +337,25 @@
     $('plan-annual').classList.toggle('selected', chosen === 'annual');
     $('plan-monthly').classList.toggle('selected', chosen === 'monthly');
     var price = PRICES[chosen];
-    var trial = !!(plan && plan.trial_eligible);
-    $('start').textContent = trial
-      ? 'Start free month, then ' + price.label + price.per
-      : 'Continue to payment: ' + price.label + price.per;
-    $('choose-fine').textContent = (trial
-      ? 'First month free: you won’t be charged until ' + longDate(trialEndDate()) + '.' + price.then
-      : 'You’re charged today.' + price.then) +
+    var freeDays = onFreeDaysOnly(plan);
+    var trial = !freeDays && !!(plan && plan.trial_eligible);
+    $('start').textContent = freeDays
+      ? 'Start your plan: ' + price.label + price.per
+      : trial
+        ? 'Start free month, then ' + price.label + price.per
+        : 'Continue to payment: ' + price.label + price.per;
+    $('choose-fine').textContent = (freeDays
+      ? firstChargeText() + price.then
+      : trial
+        ? 'First month free: you won’t be charged until ' + longDate(trialEndDate()) + '.' + price.then
+        : 'You’re charged today.' + price.then) +
       ' Sales tax is added where it applies and we are registered to collect, based on the address we have for your business, and shown separately on your receipt.' +
       ' If you cancel, you keep access until the end of your billing period.';
   }
 
   function renderPlan(user) {
     ['plan-notpro', 'plan-active', 'plan-problem', 'plan-choose'].forEach(hide);
+    if ($('free-until')) hide('free-until');
     $('who-email').textContent = user.email || '';
     var sub = $('account-sub');
     if (plan && plan.name) {
@@ -331,6 +400,19 @@
         show('plan-problem');
         return;
       }
+    } else if (onFreeDaysOnly(plan)) {
+      // On the free days with no card (270): "Free until {date}", the plan
+      // choice and the Start button (the first charge waits for the date).
+      var until = $('free-until');
+      if (until) {
+        until.textContent = freeUntilText() + (freeDaysRunning()
+          ? ' Start your plan now or any time before then, and keep taking bookings after.'
+          : ' You can also start your plan now.');
+        until.hidden = false;
+      }
+      renderChoose();
+      show('plan-choose');
+      return;
     } else {
       // The Stripe wording, in case this page was drawn for an Apple plan before.
       $('problem-text').textContent = 'Your last payment didn\'t go through. Update your card to keep taking new bookings.';
@@ -421,7 +503,8 @@
   // later. Check a few times before saying it's still on its way.
   function waitForActive(user, triesLeft) {
     return loadPlan().then(function () {
-      if ((plan && ACTIVE.indexOf(plan.status) >= 0) || triesLeft <= 0) return;
+      // A plan bought: the free days (270) also read 'trialing'.
+      if (planBought(plan) || triesLeft <= 0) return;
       return new Promise(function (r) { setTimeout(r, 2000); }).then(function () {
         return waitForActive(user, triesLeft - 1);
       });
@@ -442,9 +525,9 @@
       if (message) {
         notice('account-notice', 'info', message);
       } else if (checkout === 'success') {
-        notice('account-notice', 'ok', plan && ACTIVE.indexOf(plan.status) >= 0
-          ? 'Thanks! Your Pro plan is active. Open the BookNStyle app to keep going.'
-          : 'Thanks! Your payment went through. Your plan will show here in a minute. Reload to check.');
+        notice('account-notice', 'ok', planBought(plan)
+          ? 'Thanks! Your Pro plan is active. Open the BookNStyle app to keep going. It can take a few seconds to show in the app.'
+          : 'Thanks! Your payment went through. Your plan will show here in a minute. Reload to check. It can take a few seconds to show in the app.');
       } else if (checkout === 'cancel') {
         notice('account-notice', 'info', 'No changes made. You weren’t charged.');
       } else if (portalDone) {
