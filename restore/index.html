@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BookNStyle: turn your services back on</title>
+<meta name="robots" content="noindex, nofollow">
+<!-- The signed key is in the address bar: never send it to another site. -->
+<meta name="referrer" content="no-referrer">
+<!--
+  Nothing from any other host except the calls to BookNStyle's Supabase
+  project. The script is inline and allowed by its exact hash (after any
+  edit to it, run node scripts/csp-hashes.mjs --fix restore), and it only
+  ever writes text (textContent), never markup.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SHXvwlurCgNk0xbPKYuoINPyGC4tkAIL4SOcwAGFd6E='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#0A0B11">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/img/mark.png">
+<!--
+  https://app.booknstyle.com/restore/?k=<key> : the confirm page for the
+  "Turn my services back on" button in the "You can't be booked right now"
+  email (pro visibility guard, B(2), owner Dec 9 and 10 2026, decision B2 A).
+
+  The key (r1.<32 hex>.<43 base64url>) is made and signed by the server
+  (supabase/functions/pro-restore). It works for one pro, does one thing
+  (switch on the services that were on when their page was last bookable),
+  works once, expires after 7 days, and stops working if the pro changed
+  their services after the email.
+
+  WHY a page and a second tap: email scanners and link previews open every
+  link in an email. Loading this page only ASKS what the link would do
+  (POST {k, check: true}); nothing changes until the pro presses the button
+  (POST {k}). The function answers JSON:
+    check:  { ok, state: 'ready'|'used'|'expired'|'changed'|'invalid'|'error',
+              title, message, services_on: [name], stay_off: [{ name, why }] }
+    act:    { ok, title, message, lines: [text] }
+
+  Not linked from anywhere on this site and not in .well-known/, so it opens
+  in the browser, never in the app. It must not link to the billing page
+  (scripts/billing-guard.mjs). The look: /assets/editorial.css, dark only,
+  the same as /owner/.
+-->
+<link rel="stylesheet" href="/assets/editorial.css?v=20261208">
+<style>
+  .head { text-align: center; }
+  .eyebrow.ok { color: var(--ok); }
+  .eyebrow.bad { color: var(--danger); }
+  h1 { font-size: 32px; line-height: 1.12; }
+  .lines { margin: 20px 0 0; }
+  .lines p { margin: 0 0 10px; color: var(--text-2); overflow-wrap: anywhere; }
+  .lines p:last-child { margin-bottom: 0; }
+  .lines ul { margin: 0 0 12px; padding-left: 20px; color: var(--text-1, inherit); }
+  .lines li { margin: 0 0 6px; overflow-wrap: anywhere; }
+  .card .btn { margin-top: 28px; }
+  .open { display: block; margin-top: 18px; text-align: center; }
+  @media (min-width: 560px) { h1 { font-size: 38px; } }
+</style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
+      <img src="/img/mark.png" alt="">
+      <span>BookNStyle</span>
+      <i></i>
+    </a>
+  </header>
+
+  <main>
+    <section class="card" aria-live="polite">
+      <div class="head">
+        <p class="eyebrow" id="eyebrow">Your page</p>
+        <h1 id="title">Open this link from the BookNStyle email</h1>
+      </div>
+      <div class="lines" id="lines">
+        <p>This page needs JavaScript to work. If you opened the link from an email, try it again in your phone's or computer's web browser.</p>
+      </div>
+      <button class="btn btn--gold btn--block" id="go" type="button" hidden>Turn my services back on</button>
+      <a class="open" id="open" href="https://app.booknstyle.com/book/app?return=auth-callback" hidden>Open BookNStyle</a>
+    </section>
+
+    <footer>
+      <a href="https://legal.booknstyle.com/terms/">Terms</a> ·
+      <a href="https://legal.booknstyle.com/privacy/">Privacy</a> ·
+      <a href="https://legal.booknstyle.com/support/">Support</a> ·
+      © BookNStyle LLC
+    </footer>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+
+  if (window.top !== window.self) {
+    document.documentElement.style.display = 'none';
+    return;
+  }
+
+  var FUNCTION_URL = 'https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/pro-restore';
+  var KEY = /^r1\.[0-9a-f]{32}\.[A-Za-z0-9_-]{43}$/;
+
+  function $(id) { return document.getElementById(id); }
+
+  function clear(box) { while (box.firstChild) box.removeChild(box.firstChild); }
+
+  function para(text) {
+    var p = document.createElement('p');
+    p.textContent = String(text);
+    return p;
+  }
+
+  function list(items) {
+    var ul = document.createElement('ul');
+    for (var i = 0; i < items.length; i++) {
+      var li = document.createElement('li');
+      li.textContent = String(items[i]);
+      ul.appendChild(li);
+    }
+    return ul;
+  }
+
+  // tone: '' (asking), 'ok' (done) or 'bad' (not done). parts: text or a list.
+  function show(eyebrow, title, parts, tone) {
+    var e = $('eyebrow');
+    e.textContent = eyebrow;
+    e.className = 'eyebrow' + (tone ? ' ' + tone : '');
+    $('title').textContent = title;
+    document.title = 'BookNStyle: ' + title;
+    var box = $('lines');
+    clear(box);
+    for (var i = 0; i < parts.length; i++) {
+      box.appendChild(Array.isArray(parts[i]) ? list(parts[i]) : para(parts[i]));
+    }
+    box.hidden = parts.length === 0;
+  }
+
+  var OPEN_APP = 'You can also switch your services on in the app, on the You tab under Services.';
+
+  function stop(title, lines) {
+    show('Link problem', title, lines, 'bad');
+    $('go').hidden = true;
+    $('open').hidden = false;
+  }
+
+  function post(body) {
+    return fetch(FUNCTION_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer'
+    }).then(function (res) {
+      return res.json().then(
+        function (json) { return { status: res.status, json: json && typeof json === 'object' ? json : {} }; },
+        function () { return { status: res.status, json: null }; }
+      );
+    });
+  }
+
+  var k = new URLSearchParams(location.search).get('k') || '';
+  if (!KEY.test(k)) {
+    stop("This link isn't complete", [
+      'Open it again from the email. If your email app cut it short, copy the whole link into your browser.',
+      OPEN_APP
+    ]);
+    return;
+  }
+
+  show('Your page', 'Checking your link', [], '');
+  var button = $('go');
+  var busy = false;
+
+  // Loading the page only asks: nothing changes until the button is pressed.
+  post({ k: k, check: true })
+    .then(function (r) {
+      var j = r.json || {};
+      var title = typeof j.title === 'string' && j.title ? j.title : '';
+      var message = typeof j.message === 'string' && j.message ? j.message : '';
+      if (j.ok !== true || j.state !== 'ready') {
+        stop(title || "This link can't be used", [message || 'It may have expired or been used already.', OPEN_APP]);
+        return;
+      }
+      var parts = [];
+      if (message) parts.push(message);
+      var on = Array.isArray(j.services_on) ? j.services_on : [];
+      if (on.length) parts.push(on);
+      var off = Array.isArray(j.stay_off) ? j.stay_off : [];
+      if (off.length) {
+        parts.push('These stay off:');
+        var offLines = [];
+        for (var i = 0; i < off.length; i++) {
+          var o = off[i] || {};
+          offLines.push(String(o.name || 'A service') + (o.why ? ': ' + String(o.why) : ''));
+        }
+        parts.push(offLines);
+      }
+      show('Your page', title || 'Turn your services back on?', parts, '');
+      button.hidden = false;
+    })
+    .catch(function () {
+      stop("We couldn't reach BookNStyle", ['Check your connection and open the link again.', OPEN_APP]);
+    });
+
+  button.onclick = function () {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    button.textContent = 'Working...';
+    post({ k: k })
+      .then(function (r) {
+        var j = r.json || {};
+        var title = typeof j.title === 'string' && j.title ? j.title : '';
+        var lines = Array.isArray(j.lines)
+          ? j.lines
+          : (typeof j.message === 'string' && j.message ? [j.message] : []);
+        button.hidden = true;
+        $('open').hidden = false;
+        if (j.ok === true) {
+          show('Done', title || 'Your page is bookable again', lines, 'ok');
+          return;
+        }
+        show('Not done', title || "That didn't go through", lines.length ? lines : [OPEN_APP], 'bad');
+      })
+      .catch(function () {
+        busy = false;
+        button.disabled = false;
+        button.textContent = 'Try again';
+        show('Not done', "We couldn't reach BookNStyle", [
+          'Check your connection and try again. It is safe to repeat: nothing is done twice.'
+        ], 'bad');
+      });
+  };
+})();
+</script>
+</body>
+</html>
