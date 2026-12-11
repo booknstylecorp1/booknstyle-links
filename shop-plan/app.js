@@ -100,11 +100,11 @@
   var portalDone = params.get('portal') === 'done';
   var linkProblem = params.get('link') === 'problem';
   var linkManage = params.get('link') === 'manage';
-  // A link straight to one plan (?tier=shop_6&plan=annual): the iPhone app's
-  // yearly Shop 6, 8 and 10 cards and booknstyle.com (website only, owner
-  // Dec 10 2026). Chosen once, when a plan is first offered; the owner can
-  // still pick another.
-  var preset = { tier: params.get('tier'), plan: params.get('plan') === 'annual' ? 'annual' : null };
+  // A link straight to one plan (?tier=shop_N&plan=monthly or annual): the
+  // iPhone app's yearly Shop 6, 8 and 10 cards and booknstyle.com's Buy links
+  // for every tier (owner Dec 10 2026). Chosen once, when a plan is first
+  // offered; the owner can still pick another.
+  var preset = { tier: params.get('tier'), plan: params.get('plan') === 'annual' || params.get('plan') === 'monthly' ? params.get('plan') : null };
   var LINK_PROBLEM_TEXT = 'That link couldn’t be opened. Email support@booknstyle.com and we’ll send your receipt or help with your plan.';
   var LINK_MANAGE_TEXT = 'Your plan has a change waiting. Sign in to cancel your plan here.';
   var LINK_MANAGE_SIGNED_IN = 'Your plan has a change waiting. To cancel, press Cancel plan below. This also drops the waiting change.';
@@ -262,9 +262,9 @@
     if (!preset) return null;
     var want = preset;
     preset = null;
-    if (want.plan === 'annual') {
-      var annual = document.querySelector('input[name="period"][value="annual"]');
-      if (annual) annual.checked = true;
+    if (want.plan) {
+      var period = document.querySelector('input[name="period"][value="' + want.plan + '"]');
+      if (period) period.checked = true;
     }
     return tierOf(want.tier) ? want.tier : null;
   }
