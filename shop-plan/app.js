@@ -100,6 +100,11 @@
   var portalDone = params.get('portal') === 'done';
   var linkProblem = params.get('link') === 'problem';
   var linkManage = params.get('link') === 'manage';
+  // A link straight to one plan (?tier=shop_6&plan=annual): the iPhone app's
+  // yearly Shop 6, 8 and 10 cards and booknstyle.com (website only, owner
+  // Dec 10 2026). Chosen once, when a plan is first offered; the owner can
+  // still pick another.
+  var preset = { tier: params.get('tier'), plan: params.get('plan') === 'annual' ? 'annual' : null };
   var LINK_PROBLEM_TEXT = 'That link couldn’t be opened. Email support@booknstyle.com and we’ll send your receipt or help with your plan.';
   var LINK_MANAGE_TEXT = 'Your plan has a change waiting. Sign in to cancel your plan here.';
   var LINK_MANAGE_SIGNED_IN = 'Your plan has a change waiting. To cancel, press Cancel plan below. This also drops the waiting change.';
@@ -220,6 +225,9 @@
   var mode = 'start';       // 'start' (no plan) or 'change'
 
   function heldAnnual(tier) {
+    // The server's list (get_my_shop_plan). When it can't be read, the three
+    // stay held, as on the server (fail closed); the owner's step empties the
+    // list so every yearly plan sells here (Dec 10 2026).
     var held = data && Array.isArray(data.annual_held) ? data.annual_held : ['shop_6', 'shop_8', 'shop_10'];
     return held.indexOf(tier) >= 0;
   }
@@ -249,11 +257,23 @@
     return '';
   }
 
-  function buildTiers() {
+  // The plan the link asked for, once: its billing period, then its tier.
+  function takePreset() {
+    if (!preset) return null;
+    var want = preset;
+    preset = null;
+    if (want.plan === 'annual') {
+      var annual = document.querySelector('input[name="period"][value="annual"]');
+      if (annual) annual.checked = true;
+    }
+    return tierOf(want.tier) ? want.tier : null;
+  }
+
+  function buildTiers(wanted) {
     var box = $('tiers');
     while (box.firstChild) box.removeChild(box.firstChild);
     var period = selectedPeriod();
-    var chosen = selectedTier();
+    var chosen = (typeof wanted === 'string' && wanted) || selectedTier();
     TIERS.forEach(function (t) {
       var label = document.createElement('label');
       label.className = 'plan';
@@ -476,7 +496,7 @@
       var until = longDate(plan.current_period_end);
       notice('account-notice', 'info', (until ? 'Your shop has a free Shop plan until ' + until + '.' : 'Your shop has a free Shop plan for now.') +
         ' When you start a plan here, it takes over from the free one and your shop stays open.');
-      buildTiers();
+      buildTiers(takePreset());
       show('plan-choose');
       return;
     }
@@ -520,7 +540,7 @@
     if (plan && status !== 'none') {
       notice('account-notice', 'info', 'Your Shop plan has ended. Start a plan to take bookings again.');
     }
-    buildTiers();
+    buildTiers(takePreset());
     show('plan-choose');
   }
 
