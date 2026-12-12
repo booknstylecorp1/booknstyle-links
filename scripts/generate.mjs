@@ -366,7 +366,8 @@ const FOOT_Y = 552;
 
 // A shop's card (shopCard below) uses the same layout: its logo for the
 // photo, its first letter when it has none, "BOOK AT", its type and city,
-// and two menu items with their all-in price or range.
+// and two menu items with their price or range (all-in where the shop's
+// state asks for it, shop-pages.mjs shopAllIn).
 async function previewImage(card, markUri) {
   const name = drawable(card.name) || card.handle;
   const photo = await dataUri(card.avatar_url);
@@ -508,13 +509,14 @@ function joinImage(markUri) {
 // ---------------------------------------------------------------------------
 // The pro's state (get_pro_state_display, migration 085). All-in: the prices
 // on the picture and in the preview text include the booking fee, and the
-// text says so once (a share picture can't know where its viewer lives, so
-// the function answers all-in for every pro; owner, Oct 30 2026). Coming
+// text says so once, only where the pro's state law asks for it or the pro
+// is in New Jersey (a share picture can't know where its viewer lives, so
+// the pro's state decides; owner, Dec 12 2026). Coming
 // soon: the preview says so. Not ready (086, a check not finished): it
 // doesn't say "Book with". The page itself (index.html's script) asks the
 // same function in the browser. No answer (a failed lookup, or before 085):
 // no state notice, and prices stay all-in with the app's booking fee (the
-// unknown-means-all-in rule; the app's lib/fees.ts PLATFORM_FEE_CENTS).
+// safe choice; the app's lib/fees.ts PLATFORM_FEE_CENTS).
 // ---------------------------------------------------------------------------
 const FALLBACK_FEE_CENTS = 199;
 const FALLBACK_STATE_DISPLAY = Object.freeze({ all_in: true, booking_fee_cents: FALLBACK_FEE_CENTS });
@@ -677,7 +679,8 @@ function proLinkTags(view) {
 const proLinkPage = (template, view) => withTags(template, proLinkTags(view));
 
 // The team pro's share picture: their photo, "BOOK WITH", their name, the
-// shop and its city, two of their services at their own all-in price.
+// shop and its city, two of their services at their own price (all-in where
+// the shop's state asks for it).
 function proLinkCard(view) {
   return {
     handle: view.handle,
@@ -692,8 +695,8 @@ function proLinkCard(view) {
 
 // The shop's share picture: previewImage's layout with the shop's logo (or
 // its first letter), "BOOK AT" (the type when it isn't taking bookings), the
-// type and city, two menu items at their all-in price or range, and the fee
-// line in the footer.
+// type and city, two menu items at their price or range (all-in where the
+// shop's state asks for it), and then the fee line in the footer.
 function shopCard(view, logoUrl) {
   return {
     handle: view.handle,

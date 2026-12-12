@@ -1,13 +1,13 @@
 // node --test scripts/shop-pages.test.mjs   (from web/links; also run by the workflow)
 //
-// A shop's link preview (shop-pages.mjs): all-in prices and ranges, the fee
-// said once, the words, which shops get a page, and the "Works at" line.
+// A shop's link preview (shop-pages.mjs): prices and ranges, all-in (the fee
+// said once) only where the shop's state law asks for it (owner, Dec 12 2026), the words, which shops get a page, and the "Works at" line.
 // No network: the API is a stand-in.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BOOKING_FEE_CENTS, listShops, pictureUrl, rangeText, SEARCH_LIMIT, shopText, shopTypeLabel, shopView, STATE_CODES, worksAtLine,
+  BOOKING_FEE_CENTS, listShops, newYorkDate, pictureUrl, rangeText, SEARCH_LIMIT, shopAllIn, shopText, shopTypeLabel, shopView, STATE_CODES, worksAtLine,
 } from './shop-pages.mjs';
 
 const LONG_DASH = /[\u2013\u2014]/;
@@ -68,6 +68,32 @@ test('a shop\'s preview: type and city, the shop license, the team\'s massage li
   assert.ok(!/clients pay|employee|contractor|marks it complete/i.test(description));
   // Every price shown is all-in: no plain team price appears anywhere.
   for (const plain of ['$45 ', '$70.', '$30 ', '$25 ', '$26 ']) assert.ok(!description.includes(plain), `no plain price ${plain}`);
+});
+
+test('all-in only by the shop\'s state: New York plain, California and New Jersey all-in, Illinois from Jan 1 2027', () => {
+  const at = (state, now) => shopView({ ...PAGE, shop: { ...PAGE.shop, state } }, now);
+  const ny = at('NY');
+  assert.equal(ny.allIn, false);
+  assert.deepEqual(ny.services.map((s) => s.cost), ['$45.00 to $70.00', '$30.00', '$25.00 to $26.00', '$20.00']);
+  assert.equal(ny.feeNote, '');
+  const nyText = shopText(ny).description;
+  assert.ok(nyText.includes('Cut $45.00 to $70.00 · Shave $30.00 · Beard trim $25.00 to $26.00. 2 pros.'), nyText);
+  assert.ok(!/booking fee/.test(nyText), 'no fee line for a New York shop');
+  for (const state of ['CA', 'NJ', null, '', 'ZZ']) {
+    const v = at(state);
+    assert.equal(v.allIn, true, String(state));
+    assert.deepEqual(v.services.map((s) => s.cost), ['$46.99 to $71.99', '$31.99', '$26.99 to $27.99', '$21.99'], String(state));
+    assert.equal(v.feeNote, 'Prices include the $1.99 booking fee.', String(state));
+  }
+  // Illinois's law starts Jan 1 2027 on New York's date (05:00 UTC in winter).
+  assert.equal(newYorkDate(new Date('2027-01-01T04:59:00Z')), '2026-12-31');
+  assert.equal(newYorkDate(new Date('2027-01-01T05:00:00Z')), '2027-01-01');
+  const before = at('IL', new Date('2027-01-01T04:59:00Z'));
+  const after = at('IL', new Date('2027-01-01T05:00:00Z'));
+  assert.deepEqual([before.allIn, before.services[0].cost, before.feeNote], [false, '$45.00 to $70.00', '']);
+  assert.deepEqual([after.allIn, after.services[0].cost, after.feeNote], [true, '$46.99 to $71.99', 'Prices include the $1.99 booking fee.']);
+  assert.equal(shopAllIn('IL', new Date('2026-12-12T15:00:00Z')), false);
+  assert.equal(shopAllIn('il', new Date('2027-06-01T15:00:00Z')), true, 'any case');
 });
 
 test('a shop not taking bookings says so, and its title does not say "Book at"', () => {

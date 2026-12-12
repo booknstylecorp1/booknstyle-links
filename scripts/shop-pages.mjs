@@ -12,12 +12,17 @@
 // split field). While shops are switched off (116: shops_enabled false),
 // both answer nothing to a visitor, so the site has no shop pages at all.
 //
-// ALL-IN PRICES (revision 9, LD16): a link preview and this page can't know
-// where their reader lives, and the owner's rule (Oct 30 2026) is that an
-// unknown client sees the all-in price. So every price here is the team
-// pros' price plus the booking fee, the range across the pros who offer a
-// service ("$46.99 to $71.99"), and the fee is said once, after the prices
-// ("Prices include the $1.99 booking fee."), as on a pro's page.
+// ALL-IN PRICES (owner, Dec 12 2026): the fee is in the price only where a
+// state law asks for it. A link preview and this page can't know where their
+// reader lives, so the SHOP's state decides (shopAllIn): a shop in a state
+// whose all-in law is in force (lib/stateRulesCore.ts ALL_IN_FROM, compared
+// on New York's date, as 085's state_all_in_now does) shows the team pros'
+// price plus the booking fee, the range across the pros who offer a service
+// ("$46.99 to $71.99"), and says the fee once, after the prices ("Prices
+// include the $1.99 booking fee."), as on a pro's page. A New Jersey shop
+// keeps all-in too: the site has no New Jersey fee line. Any other shop
+// (New York among them) shows the price the pros chose, with no fee line;
+// the fee is shown at checkout. A missing or unknown state keeps all-in.
 //
 // Demo and test shops get no page: the same handle rule as pros
 // (public-pros.mjs isDemoHandle: demo-, test-, diag-, check<number>-), and
@@ -36,6 +41,47 @@ import { isDemoHandle } from './public-pros.mjs';
 // get_pro_state_display gives a pro's page (scripts/tests/shops-site.test.ts
 // checks they match).
 export const BOOKING_FEE_CENTS = 199;
+
+// lib/stateRulesCore.ts ALL_IN_FROM, dates included (scripts/tests/
+// shops-site.test.ts checks they match): the day each state's all-in price
+// law starts, on New York's date.
+export const ALL_IN_FROM = Object.freeze({
+  CA: '2024-07-01',
+  MN: '2025-01-01',
+  VA: '2025-07-01',
+  MA: '2025-09-02',
+  CO: '2026-01-01',
+  OR: '2026-01-01',
+  CT: '2026-07-01',
+  DC: '2026-09-26',
+  IL: '2027-01-01',
+});
+
+// The day of the month of the nth Sunday (UTC calendar).
+const nthSunday = (year, month, n) => 1 + ((7 - new Date(Date.UTC(year, month, 1)).getUTCDay()) % 7) + (n - 1) * 7;
+
+/** Today's date in New York, 'YYYY-MM-DD' (lib/stateRulesCore.ts newYorkDate). */
+export function newYorkDate(now = new Date()) {
+  const y = now.getUTCFullYear();
+  const summerStart = Date.UTC(y, 2, nthSunday(y, 2, 2), 7);
+  const summerEnd = Date.UTC(y, 10, nthSunday(y, 10, 1), 6);
+  const t = now.getTime();
+  const offsetHours = t >= summerStart && t < summerEnd ? -4 : -5;
+  return new Date(t + offsetHours * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Whether a shop's prices include the booking fee, from the shop's state:
+ * true where an all-in law is in force on New York's date, true in New
+ * Jersey (no fee line on the site), true for a missing or unknown state
+ * (safe), else false.
+ */
+export function shopAllIn(state, now = new Date()) {
+  const code = String(state ?? '').trim().toUpperCase();
+  if (!STATE_CODES.includes(code) || code === 'NJ') return true;
+  const from = ALL_IN_FROM[code];
+  return !!from && newYorkDate(now) >= from;
+}
 
 const HANDLE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
 
@@ -73,7 +119,8 @@ export const usd = (cents) => {
 };
 
 /**
- * A menu item's all-in price: one figure when every pro who offers it
+ * A menu item's price (all-in with the default fee; feeCents 0 for the
+ * price the pros chose): one figure when every pro who offers it
  * charges the same, else the range, in the app's format (lib/shopPrices.ts
  * menuRangeLine). Never "from" (owner, LD16).
  */
@@ -98,17 +145,20 @@ export function teamLicenseLines(page) {
 
 /**
  * Everything a shop's preview says, from get_shop_page's answer. null when
- * the answer isn't a shop with a usable handle.
+ * the answer isn't a shop with a usable handle. `now` decides which state
+ * laws are in force (shopAllIn).
  */
-export function shopView(page) {
+export function shopView(page, now = new Date()) {
   const shop = page?.shop;
   if (!shop || !shop.id || !HANDLE.test(shop.handle ?? '')) return null;
   const name = clean(shop.name) || shop.handle;
   const place = [clean(shop.city), clean(shop.state)].filter(Boolean).join(', ');
   const taking = shop.taking_bookings === true;
+  const allIn = shopAllIn(shop.state, now);
+  const fee = allIn ? BOOKING_FEE_CENTS : 0;
   const menu = (Array.isArray(page.menu) ? page.menu : [])
     .filter((m) => m && clean(m.name) && Number.isFinite(Number(m.min_price_cents)) && Number.isFinite(Number(m.max_price_cents)));
-  const services = menu.map((m) => ({ name: clean(m.name), cost: rangeText(m.min_price_cents, m.max_price_cents) }));
+  const services = menu.map((m) => ({ name: clean(m.name), cost: rangeText(m.min_price_cents, m.max_price_cents, fee) }));
   const team = Array.isArray(page.team) ? page.team.length : 0;
   const licenseNumber = clean(shop.license_number);
   return {
@@ -121,7 +171,8 @@ export function shopView(page) {
     teamLine: team === 1 ? '1 pro' : team > 1 ? `${team} pros` : '',
     shopLicense: licenseNumber ? fill(SHOP_WORDS.shopLicense, { number: licenseNumber }) : '',
     licenseLines: teamLicenseLines(page),
-    feeNote: services.length ? feeNote() : '',
+    allIn,
+    feeNote: services.length && allIn ? feeNote() : '',
     logoPath: typeof shop.logo_path === 'string' ? shop.logo_path : null,
     // About the shop (153), written by its owner.
     about: clean(shop.about),
@@ -155,19 +206,21 @@ export const teamProHandles = (page) =>
  * Everything a team pro's link preview says, from get_shop_page's answer and
  * the pro's handle. null when the shop isn't taking bookings or the pro isn't
  * on its bookable team (their link then opens the shop's page, which says so).
- * Only their offerings at this shop, each at their own all-in price.
+ * Only their offerings at this shop, each at their own price (all-in where
+ * the shop's state asks for it, shopAllIn).
  */
-export function proLinkView(page, proHandle) {
-  const shopView_ = shopView(page);
+export function proLinkView(page, proHandle, now = new Date()) {
+  const shopView_ = shopView(page, now);
   if (!shopView_ || !shopView_.taking || !HANDLE.test(proHandle ?? '')) return null;
   const pro = (Array.isArray(page.team) ? page.team : []).find((p) => p?.handle === proHandle);
   if (!pro) return null;
   const offered = new Map((Array.isArray(pro.offerings) ? pro.offerings : [])
     .filter((o) => o && Number.isFinite(Number(o.price_cents)))
     .map((o) => [o.shop_service_id, Number(o.price_cents)]));
+  const fee = shopView_.allIn ? BOOKING_FEE_CENTS : 0;
   const services = (Array.isArray(page.menu) ? page.menu : [])
     .filter((m) => m && clean(m.name) && offered.has(m.shop_service_id))
-    .map((m) => ({ name: clean(m.name), cost: rangeText(offered.get(m.shop_service_id), offered.get(m.shop_service_id)) }));
+    .map((m) => ({ name: clean(m.name), cost: rangeText(offered.get(m.shop_service_id), offered.get(m.shop_service_id), fee) }));
   return {
     shopHandle: shopView_.handle,
     handle: proHandle,
@@ -179,7 +232,7 @@ export function proLinkView(page, proHandle) {
     about: clean(pro.about),
     avatarUrl: typeof pro.avatar_url === 'string' ? pro.avatar_url : null,
     licenseLines: cardLicenseLines({ state: page.shop.state ?? null, licenses: pro.licenses }),
-    feeNote: services.length ? feeNote() : '',
+    feeNote: services.length && shopView_.allIn ? feeNote() : '',
     worksAt: fill(SHOP_WORDS.worksAt, { shopName: shopView_.name }),
   };
 }

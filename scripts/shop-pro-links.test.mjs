@@ -2,7 +2,8 @@
 //
 // A team pro's own link at the shop (migration 153): /book/<shop>/<pro>.
 // The preview builder (shop-pages.mjs proLinkView and proLinkText) shows only
-// that pro's services at the shop, at their own all-in price, never the
+// that pro's services at the shop, at their own price (all-in only where
+// the shop's state asks for it, owner Dec 12 2026), never the
 // shop's range and never anything from the pro's own page; it builds nothing
 // for a pro who isn't on the bookable team, a paused shop, or a demo handle;
 // and the booking page (index.html, the same as 404.html) reads the address,
@@ -39,19 +40,33 @@ const PAGE = {
   ],
 };
 
-test('a team pro\'s link: only their services at the shop, at their own all-in price', () => {
+test('a team pro\'s link: only their services at the shop, at their own price (New York: no fee added)', () => {
   const view = proLinkView(PAGE, 'maya');
   assert.equal(view.shopHandle, 'fade-house');
   assert.equal(view.handle, 'maya');
-  assert.deepEqual(view.services, [{ name: 'Cut', cost: '$71.99' }], 'their price, not the shop range, and not Shave');
+  assert.deepEqual(view.services, [{ name: 'Cut', cost: '$70.00' }], 'their price, not the shop range, and not Shave');
+  assert.equal(view.feeNote, '', 'no fee line in New York');
   assert.equal(view.about, 'Fades and tapers.');
   assert.equal(view.worksAt, 'Works at Fade House');
   const { title, description } = proLinkText(view);
   assert.equal(title, 'Book with Maya Brooks at Fade House on BookNStyle');
-  assert.equal(description, 'Works at Fade House. Barbershop · Albany, NY. Cut $71.99. Prices include the $1.99 booking fee. Reminders before every appointment, and your first reschedule is free.');
+  assert.equal(description, 'Works at Fade House. Barbershop · Albany, NY. Cut $70.00. Reminders before every appointment, and your first reschedule is free.');
   const kai = proLinkView(PAGE, 'kai-lee');
-  assert.deepEqual(kai.services.map((s) => s.cost), ['$46.99', '$31.99']);
+  assert.deepEqual(kai.services.map((s) => s.cost), ['$45.00', '$30.00']);
   for (const s of [title, description]) assert.ok(!LONG_DASH.test(s) && !/clients pay the fee/i.test(s), s);
+});
+
+test('a team pro\'s link in an all-in state, in New Jersey, or with no state: their price plus the fee, said once', () => {
+  for (const state of ['CA', 'NJ', null]) {
+    const view = proLinkView({ ...PAGE, shop: { ...PAGE.shop, state } }, 'maya');
+    assert.deepEqual(view.services, [{ name: 'Cut', cost: '$71.99' }], String(state));
+    assert.equal(view.feeNote, 'Prices include the $1.99 booking fee.', String(state));
+    assert.match(proLinkText(view).description, /Cut \$71\.99\. Prices include the \$1\.99 booking fee\. /, String(state));
+  }
+  // Illinois: from Jan 1 2027 (New York's date).
+  const il = { ...PAGE, shop: { ...PAGE.shop, state: 'IL' } };
+  assert.equal(proLinkView(il, 'maya', new Date('2027-01-01T04:59:00Z')).services[0].cost, '$70.00', 'Illinois before its law');
+  assert.equal(proLinkView(il, 'maya', new Date('2027-01-01T05:00:00Z')).services[0].cost, '$71.99', 'Illinois once its law starts');
 });
 
 test('no page for a pro off the team, a paused shop, a bad or demo handle', () => {

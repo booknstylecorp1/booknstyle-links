@@ -66,10 +66,12 @@
   Shops (Shops plan 1.3, L.1 item 7; migration 119): a handle is a pro's
   or a shop's, never both (116). When get_pro_invite_card finds no pro, the
   page asks get_shop_page, and a shop's link shows the shop: its logo, type,
-  city, menu, team, hours, policy and where it is. Every price is the
-  all-in figure (a visitor's state is unknown; owner, Oct 30 2026), the
-  range across the team pros who offer a service, with "includes $1.99
-  booking fee" under it, as on a pro's page. A team pro's page says "Works
+  city, menu, team, hours, policy and where it is. Each price is the range
+  across the team pros who offer a service. The fee is in it only where a
+  state law asks (owner, Dec 12 2026): a visitor's state is unknown, so the
+  shop's state decides, and a shop in an all-in state (or New Jersey, or an
+  unknown state) shows the all-in figure with "includes $1.99 booking fee"
+  under it, as on a pro's page. A team pro's page says "Works
   at <Shop>" (get_pro_invite_card's "shop", 119). While shops are switched
   off, or before 119, both answer nothing and the page is as before. The
   words: scripts/shop-pages.mjs and lib/shopText (checked by
@@ -77,7 +79,7 @@
   A team pro's own link at the shop (migration 153):
   /book/<shop handle>/<pro handle>. The page asks get_shop_page for the shop
   and shows that pro: their photo, "Works at <Shop>", their About me, only
-  their services at the shop at their own all-in price, then the shop's
+  their services at the shop at their own price, then the shop's
   hours, policy and address, and "Book with <name>". An old pro handle is
   asked of resolve_handle once. A pro who isn't on the bookable team any
   more, or a paused shop, shows the shop's own page with one calm line. The
@@ -519,14 +521,13 @@
 
   // The pro's state (migration 085, get_pro_state_display): "Coming soon to
   // <State>" when their state isn't open yet, and all-in prices
-  // ("$51.99, includes $1.99 booking fee"). Anyone can open this page, so we
-  // can't tell where the visitor lives, and the owner's rule (Oct 30 2026)
-  // is that an unknown client sees the all-in price: the function answers
-  // all_in true for every pro. 'not_ready' (migration 086): the pro can't
-  // take bookings yet (a check isn't finished); the page never says why.
-  // Null (lookup failed, or before 085): no state notice, and prices stay
-  // all-in with the app's booking fee (the same unknown-means-all-in rule;
-  // the app's lib/fees.ts PLATFORM_FEE_CENTS).
+  // ("$51.99, includes $1.99 booking fee") only where a state law asks for
+  // them (owner, Dec 12 2026). Anyone can open this page, so we can't tell
+  // where the visitor lives: the pro's state decides (showPro). 'not_ready'
+  // (migration 086): the pro can't take bookings yet (a check isn't
+  // finished); the page never says why. Null (lookup failed, or before 085):
+  // no state notice, and prices stay all-in with the app's booking fee (the
+  // safe choice; the app's lib/fees.ts PLATFORM_FEE_CENTS).
   var FALLBACK_FEE_CENTS = 199;
   // "Open in the app" under the gold button, on a phone that came by the
   // /@ address (the phones hand only /book/ links to the app until the link
@@ -750,9 +751,36 @@
   // scripts/shop-pages.mjs and lib/shopText (scripts/tests/shops-site.test.ts
   // runs this block and compares).
   // The booking fee (lib/fees.ts PLATFORM_FEE_CENTS; 085 gives a pro's page
-  // the same 199). A visitor's state is unknown, so every shop price here is
-  // all-in (owner, Oct 30 2026; Shops plan revision 9).
+  // the same 199). It is in a shop's prices only where a state law asks for
+  // it (owner, Dec 12 2026): a visitor's state is unknown, so the shop's
+  // state decides (shopAllIn).
   var BOOKING_FEE_CENTS = 199;
+  // lib/stateRulesCore.ts ALL_IN_FROM, dates included: the day each state's
+  // all-in price law starts, on New York's date.
+  var ALL_IN_FROM = {
+    CA: '2024-07-01', MN: '2025-01-01', VA: '2025-07-01', MA: '2025-09-02', CO: '2026-01-01',
+    OR: '2026-01-01', CT: '2026-07-01', DC: '2026-09-26', IL: '2027-01-01'
+  };
+  var US_STATE_CODES = ('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ' +
+    'ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY').split(' ');
+  // Today's date in New York, 'YYYY-MM-DD' (lib/stateRulesCore.ts newYorkDate).
+  function newYorkDate(now) {
+    var y = now.getUTCFullYear();
+    var nthSunday = function (month, n) { return 1 + ((7 - new Date(Date.UTC(y, month, 1)).getUTCDay()) % 7) + (n - 1) * 7; };
+    var t = now.getTime();
+    var summer = t >= Date.UTC(y, 2, nthSunday(2, 2), 7) && t < Date.UTC(y, 10, nthSunday(10, 1), 6);
+    return new Date(t + (summer ? -4 : -5) * 3600 * 1000).toISOString().slice(0, 10);
+  }
+  // Whether a shop's prices include the fee: where its state's all-in law is
+  // in force, in New Jersey (this page has no New Jersey fee line), and for
+  // a missing or unknown state (safe). Otherwise the price the pros chose,
+  // with the fee shown at checkout.
+  function shopAllIn(state, now) {
+    var code = String(state == null ? '' : state).trim().toUpperCase();
+    if (US_STATE_CODES.indexOf(code) < 0 || code === 'NJ') return true;
+    var from = ALL_IN_FROM[code];
+    return !!from && newYorkDate(now || new Date()) >= from;
+  }
   var SHOP_TYPE_LABELS = {
     barbershop: 'Barbershop', salon: 'Hair salon', nail_salon: 'Nail salon', tattoo: 'Tattoo studio',
     lash_bar: 'Lash bar', brow_bar: 'Brow bar', spa: 'Spa', other: 'Something else'
@@ -795,11 +823,13 @@
   }
   // One figure when every pro who offers it charges the same, else the range,
   // in the app's money format ("$46.99 to $1,250.00"; lib/shopPrices.ts
-  // menuRangeLine).
-  function rangeText(minCents, maxCents) {
+  // menuRangeLine). All-in with the booking fee unless feeCents is given
+  // (0 for the price the pros chose).
+  function rangeText(minCents, maxCents, feeCents) {
+    var fee = feeCents == null ? BOOKING_FEE_CENTS : Number(feeCents) || 0;
     var lo = Math.min(Number(minCents) || 0, Number(maxCents) || 0);
     var hi = Math.max(Number(minCents) || 0, Number(maxCents) || 0);
-    return lo === hi ? usd(lo + BOOKING_FEE_CENTS) : usd(lo + BOOKING_FEE_CENTS) + ' to ' + usd(hi + BOOKING_FEE_CENTS);
+    return lo === hi ? usd(lo + fee) : usd(lo + fee) + ' to ' + usd(hi + fee);
   }
   function feeLine() { return 'includes ' + usd(BOOKING_FEE_CENTS) + ' booking fee'; }
   // "9:00 AM" (lib/businessHours.ts formatTime).
@@ -950,9 +980,12 @@
       show('shop-about');
     }
 
-    // The menu: each service at its all-in price, or the range across the
-    // pros who offer it, with the fee said under it (as a pro's page does).
+    // The menu: each service at its price, or the range across the pros who
+    // offer it; where the shop's state asks for all-in, the fee is in it and
+    // said under it (as a pro's page does).
     var menu = $('shop-menu');
+    var allIn = shopAllIn(shop.state);
+    var fee = allIn ? BOOKING_FEE_CENTS : 0;
     var offerOf = function (m) {
       if (!pro) return null;
       var list = Array.isArray(pro.offerings) ? pro.offerings : [];
@@ -983,11 +1016,13 @@
       }
       var right = document.createElement('span');
       right.className = 'svc-price';
-      right.textContent = own ? rangeText(own.price_cents, own.price_cents) : rangeText(m.min_price_cents, m.max_price_cents);
-      var inc = document.createElement('span');
-      inc.className = 'svc-fee';
-      inc.textContent = feeLine();
-      right.appendChild(inc);
+      right.textContent = own ? rangeText(own.price_cents, own.price_cents, fee) : rangeText(m.min_price_cents, m.max_price_cents, fee);
+      if (allIn) {
+        var inc = document.createElement('span');
+        inc.className = 'svc-fee';
+        inc.textContent = feeLine();
+        right.appendChild(inc);
+      }
       li.appendChild(left);
       li.appendChild(right);
       menu.appendChild(li);
