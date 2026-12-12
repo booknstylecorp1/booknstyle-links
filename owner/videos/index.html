@@ -9,19 +9,21 @@
 <meta name="referrer" content="no-referrer">
 <!--
   Only BookNStyle's own Supabase project: the one function call (connect-src)
-  and the clips and stills in the public pro-videos bucket (media-src,
-  img-src). The script is inline and allowed by its exact hash (after any
+  and the clips and stills in the pro-videos bucket, or a waiting video's
+  short-lived signed address in the private pro-video-uploads bucket
+  (media-src, img-src; migration 284). The script is inline and allowed by its exact hash (after any
   edit, run node scripts/csp-hashes.mjs --fix owner), and it only ever writes
   text (textContent) and builds elements, never markup.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2hzNPWhG6tYZ46eVP1D8Czc84M/ueDBVVd2SmbpKiIQ='; style-src 'self' 'unsafe-inline'; img-src 'self' https://ebrxekhmlxlccuvcwiwb.supabase.co; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fOT5PNm/35VHBxjeiq9me/Gn6jiQjIhRGtGWtnOZwSA='; style-src 'self' 'unsafe-inline'; img-src 'self' https://ebrxekhmlxlccuvcwiwb.supabase.co; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#0A0B11">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/img/mark.png">
 <!--
   https://app.booknstyle.com/owner/videos/ : the owner's video review
-  (migration 176; owner, Dec 4 2026, decision 5). Each pro's first video
-  waits here before it shows, and so does any video a client reported.
+  (migration 284, was 176). Videos go live as soon as they are sent (owner,
+  Dec 12 2026). Reported and held videos come here, and so do new videos
+  from a pro who lost instant posting after a report.
 
   The owner's email links here with ?e=<expiry>&s=<signature>, signed by the
   video-review edge function (supabase/functions/_shared/videoReview.ts,
@@ -31,14 +33,18 @@
   is pressed, so email scanners that open the link can't act on it.
 
   "Show it": the video shows, and that pro's later videos go live without
-  waiting. "Remove": the video comes off for good; its files are deleted by
-  the video worker.
+  waiting. "Remove": the video comes off for good; its files are deleted a
+  day later (a reported one's are kept 30 days, privately).
+  "Preserve and report" (284): for a clip that may show a child being
+  abused. It is hidden at once, its files are saved privately for one year
+  under a new urgent Safety case (a legal hold), and the pro is not told.
+  Then report it to NCMEC's CyberTipline (the Safety page's steps).
 
   Not linked from anywhere on this site and not in .well-known/. Like every
   page on this site except /pro/, it must not link to the billing page
   (scripts/billing-guard.mjs). The look: /assets/editorial.css. Dark only.
 -->
-<link rel="stylesheet" href="/assets/editorial.css?v=20261208">
+<link rel="stylesheet" href="/assets/editorial.css">
 <style>
   .head { text-align: center; }
   h1 { font-size: 32px; line-height: 1.12; }
@@ -50,6 +56,8 @@
   .item video { display: block; width: 100%; max-height: 520px; border-radius: 16px; background: #000; object-fit: contain; }
   .item .row { display: flex; gap: 10px; margin-top: 12px; }
   .item .row .btn { flex: 1; }
+  .item .row.safety { margin-top: 8px; }
+  .item .row.safety .btn { color: var(--danger); }
   .item .done { margin: 12px 0 0; color: var(--text-2); }
   .eyebrow.ok { color: var(--ok); }
   .eyebrow.bad { color: var(--danger); }
@@ -97,6 +105,8 @@
 
   var FUNCTION_URL = 'https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/video-review';
   var FILE_PREFIX = 'https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/public/pro-videos/';
+  // A waiting or hidden video is in the private bucket: a signed address for an hour.
+  var SIGNED_PREFIX = 'https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/sign/pro-video-uploads/';
   var SIG = /^[A-Za-z0-9_-]{43}$/;
   var EXP = /^\d{1,12}$/;
 
@@ -126,7 +136,11 @@
       return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
     });
   }
-  function fileOk(url) { return typeof url === 'string' && url.indexOf(FILE_PREFIX) === 0 && /\.(mp4|jpg)$/i.test(url); }
+  function fileOk(url) {
+    if (typeof url !== 'string') return false;
+    if (url.indexOf(FILE_PREFIX) === 0) return /\.(mp4|jpg)$/i.test(url);
+    return url.indexOf(SIGNED_PREFIX) === 0 && /\.(mp4|jpg)\?token=[A-Za-z0-9._-]+$/.test(url);
+  }
 
   var params = new URLSearchParams(location.search);
   var e = params.get('e') || '';
@@ -141,17 +155,33 @@
 
   say('Video review', 'Loading the videos', ['One moment.']);
 
-  // What each item is (migration 176): a first video waiting ('review'), a
+  // What each item is (migration 284): a video waiting ('review', from a pro
+  // who lost instant posting after a report), a
   // reported one hidden for everyone ('held'), a reported one still showing
   // to everyone but the person who reported it ('live'), or a reported one
   // its pro already took down ('removed', kept for this look).
+  // The automatic check's likelihood words (Google Cloud Vision SafeSearch).
+  function checkWords(labels) {
+    if (!labels || typeof labels !== 'object') return '';
+    var out = [];
+    ['adult', 'racy', 'violence'].forEach(function (k) {
+      var v = labels[k];
+      if (typeof v === 'string' && /^[A-Z_]{4,13}$/.test(v)) out.push(k + ' ' + v.toLowerCase().replace(/_/g, ' '));
+    });
+    return out.length ? ' (' + out.join(', ') + ')' : '';
+  }
   function describe(item) {
     var kind = item.kind === 'cover' ? 'Cover video' : 'Service video' + (item.serviceName ? ': ' + item.serviceName : '');
     var reported = 'Reported ' + item.reports + (item.reports === 1 ? ' time' : ' times') + (item.reasons && item.reasons.length ? ' (' + item.reasons.join(', ') + ')' : '');
-    var why = item.status === 'held' ? reported + ', hidden for everyone until you look.'
+    var why = item.preserveOnly ? 'Preserve and report has begun but is not finished. It is hidden for everyone. Tap Preserve and report to finish saving it.'
+      : item.status === 'held' && !item.reports && item.checkState === 'flagged'
+      ? 'Held by the automatic check' + checkWords(item.checkLabels) + '. Hidden for everyone until you look.'
+      : item.status === 'held' && !item.reports && item.checkState === 'error'
+      ? 'The automatic check could not run, so it is hidden for everyone until you look.'
+      : item.status === 'held' ? reported + ', hidden for everyone until you look.'
       : item.status === 'live' && item.reports ? reported + ', still showing to everyone else.'
       : item.status === 'removed' ? reported + '. The pro already took it down; it stays off.'
-      : 'First video from this pro, waiting before it shows.';
+      : 'New video from a pro with an earlier report, waiting before it shows.';
     return kind + ', ' + item.seconds + ' s. ' + why;
   }
   function labels(item) {
@@ -163,13 +193,19 @@
   function answer(item, which, box, buttons) {
     var sig = item[which];
     if (!sig || !EXP.test(sig.e || '') || !SIG.test(sig.s || '')) return;
+    if (which === 'preserve' && !window.confirm('Preserve and report this video? It is hidden now, saved privately for one year under a new Safety case, and the pro is not told. Then report it to the CyberTipline.')) return;
     for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true;
-    post({ op: 'decide', id: item.id, answer: which, e: sig.e, s: sig.s }).then(function (r) {
+    var body = which === 'preserve'
+      ? { op: 'preserve', id: item.id, e: sig.e, s: sig.s }
+      : { op: 'decide', id: item.id, answer: which, e: sig.e, s: sig.s };
+    post(body).then(function (r) {
       var line = box.querySelector('.done') || box.appendChild(el('p', 'done'));
       if (r.ok) {
-        line.textContent = r.data && r.data.status === 'removed'
-          ? (which === 'approve' ? 'Checked. It stays off.' : 'Removed. The files are deleted within a day.')
-          : item.status === 'live' ? 'Kept. The report is closed.' : 'Showing now. Their later videos go live without waiting.';
+        line.textContent = which === 'preserve'
+          ? 'Preserved under ' + String((r.data && r.data.caseNumber) || 'a new case') + '. Now report it to the CyberTipline from the Safety page.'
+          : r.data && r.data.status === 'removed'
+          ? (which === 'approve' ? 'Checked. It stays off.' : item.reports ? 'Removed. The files are kept privately for 30 days, then deleted.' : 'Removed. The files are deleted within a day.')
+          : item.status === 'live' ? 'Kept. The report is closed.' : 'Showing now.';
         var video = box.querySelector('video');
         if (video) video.pause();
       } else {
@@ -191,7 +227,8 @@
       return;
     }
     say('Video review', items.length === 1 ? '1 video to check' : items.length + ' videos to check',
-      ['Watch each one. Show it if it follows the video rules, or remove it.']);
+      ['Watch each one. Show it if it follows the video rules, or remove it.',
+       'If a clip may show a child being abused, do not remove it: tap Preserve and report.']);
     items.forEach(function (item) {
       var box = el('div', 'item');
       var who = String(item.ownerName || 'A pro') + (item.pageName && item.pageName !== item.ownerName ? ' at ' + item.pageName : '');
@@ -211,21 +248,34 @@
       } else {
         box.appendChild(el('p', 'what', 'The clip could not be loaded.'));
       }
-      var row = el('div', 'row');
-      var words = labels(item);
-      var yes = el('button', 'btn btn--gold', words.yes);
-      yes.type = 'button';
-      var buttons = [yes];
-      yes.addEventListener('click', function () { answer(item, 'approve', box, buttons); });
-      row.appendChild(yes);
-      if (words.no) {
-        var no = el('button', 'btn', words.no);
-        no.type = 'button';
-        buttons.push(no);
-        no.addEventListener('click', function () { answer(item, 'remove', box, buttons); });
-        row.appendChild(no);
+      var buttons = [];
+      // A preserve that has begun can only be finished, never shown or removed.
+      if (!item.preserveOnly && item.approve) {
+        var row = el('div', 'row');
+        var words = labels(item);
+        var yes = el('button', 'btn btn--gold', words.yes);
+        yes.type = 'button';
+        buttons.push(yes);
+        yes.addEventListener('click', function () { answer(item, 'approve', box, buttons); });
+        row.appendChild(yes);
+        if (words.no && item.remove) {
+          var no = el('button', 'btn', words.no);
+          no.type = 'button';
+          buttons.push(no);
+          no.addEventListener('click', function () { answer(item, 'remove', box, buttons); });
+          row.appendChild(no);
+        }
+        box.appendChild(row);
       }
-      box.appendChild(row);
+      if (item.preserve) {
+        var safety = el('div', 'row safety');
+        var keep = el('button', 'btn', 'Preserve and report');
+        keep.type = 'button';
+        buttons.push(keep);
+        keep.addEventListener('click', function () { answer(item, 'preserve', box, buttons); });
+        safety.appendChild(keep);
+        box.appendChild(safety);
+      }
       list.appendChild(box);
     });
   }
