@@ -589,7 +589,13 @@
 
   function showPro(card, handle, display) {
     var name = card.name || handle;
-    var allIn = display ? !!display.all_in : true;
+    // All-in only where a state law asks for it (owner, Dec 12 2026): the
+    // visitor's state is unknown here, so the pro's state decides
+    // (all_in_law, 086). A New Jersey pro keeps all-in: this page has no
+    // New Jersey fee line, so the fee is still named up front.
+    var allIn = display
+      ? (('all_in_law' in display ? !!display.all_in_law : !!display.all_in) || display.state === 'NJ')
+      : true;
     var fee = display
       ? (display.booking_fee_cents > 0 ? display.booking_fee_cents : 0)
       : FALLBACK_FEE_CENTS;

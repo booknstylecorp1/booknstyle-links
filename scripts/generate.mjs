@@ -521,7 +521,11 @@ const FALLBACK_STATE_DISPLAY = Object.freeze({ all_in: true, booking_fee_cents: 
 function withStateDisplay(card, display) {
   if (!display || typeof display !== 'object') display = FALLBACK_STATE_DISPLAY;
   const fee = Number(display.booking_fee_cents) || 0;
-  if (display.all_in && fee > 0) {
+  // All-in only where a state law asks for it (owner, Dec 12 2026): the
+  // pro's state decides (all_in_law, 086); a New Jersey pro keeps all-in, as
+  // on the page (index.html showPro).
+  const allIn = ('all_in_law' in display ? !!display.all_in_law : !!display.all_in) || display.state === 'NJ';
+  if (allIn && fee > 0) {
     card.services = (card.services || []).map((s) => ({ ...s, price_cents: (s.price_cents ?? 0) + fee }));
     card.feeNote = `Prices include the ${price(fee)} booking fee.`;
   }
