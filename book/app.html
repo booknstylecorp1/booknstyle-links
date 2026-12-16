@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-j6SMpFo/oIk+m+BMhQxbcRK7ZG0LthihMTpVSM5NehU='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-1om8X1Y2JgOR04eOPyks4EaI6IAiq23RawamV3GHKP8='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -76,6 +76,15 @@
   (booknstyle://shop/join/<token>, or an intent: link on Android). On a
   computer it asks them to open the link on their phone. It never shows the
   shop's name or anything about the invite (the page reads nothing).
+
+  Pro-added appointments (295, Dec 15 2026): a booking a pro made for a
+  client is this address with ?offer=<32 hex>. With the app installed it
+  opens the confirm screen in the app (app/+native-intent.tsx). When it
+  opens here instead, the page says their pro booked them, to get the app
+  and tap the link in their text again, and "Open your booking" uses the
+  app's own address (booknstyle://offer/<token>, or an intent: link on
+  Android). On a computer it asks them to open the link on their phone. It
+  reads nothing and never shows the pro, the time or the price.
 
   Oct 30 2026 (owner, Luxury Refinement R6, R21 step one):
   - On a computer: "Open this on your phone" with a QR code of this page
@@ -312,6 +321,12 @@
     return;
   }
 
+  // A booking the client's pro made: ?offer=<token> (295, app/offer/[token].tsx).
+  if (query.has('offer')) {
+    showOffer((query.get('offer') || '').trim().toLowerCase(), isPhone, /android/i.test(ua));
+    return;
+  }
+
   if (!isPhone) {
     // A computer can't open the phone app: a code to scan instead.
     $('open').hidden = true;
@@ -366,6 +381,36 @@
       ? 'intent://' + path + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
       : 'booknstyle://' + path;
     $('open').firstChild.nodeValue = 'Open your invite ';
+    if (live) $('note').textContent = "Don't have the app yet?";
+  }
+
+  // A booking the client's pro made: get the app, then the same link opens
+  // the confirm screen in it. Only a whole token (32 letters and numbers) is
+  // ever put in the app's address.
+  function showOffer(token, onPhone, onAndroid) {
+    document.title = 'Your booking · BookNStyle';
+    $('eyebrow').textContent = 'Your booking';
+    $('qr').hidden = true;
+    if (!/^[0-9a-f]{32}$/.test(token)) {
+      setTitle('This booking link is ', 'incomplete');
+      $('sub').textContent = 'Copy the whole link from your text, or ask your pro to send it again.';
+      $('open').hidden = true;
+      return;
+    }
+    if (!onPhone) {
+      setTitle('Open this link on your ', 'phone');
+      $('sub').textContent = 'Your booking opens in the BookNStyle app. Open this link on your phone, for example from the text your pro sent.';
+      $('open').hidden = true;
+      if (live) $('note').textContent = "Don't have the app yet?";
+      return;
+    }
+    setTitle('Your pro booked ', 'you');
+    $('sub').textContent = 'Get the app, then tap the link in your text again.';
+    var path = 'offer/' + token;
+    $('open').href = onAndroid
+      ? 'intent://' + path + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
+      : 'booknstyle://' + path;
+    $('open').firstChild.nodeValue = 'Open your booking ';
     if (live) $('note').textContent = "Don't have the app yet?";
   }
 
