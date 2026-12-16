@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-1om8X1Y2JgOR04eOPyks4EaI6IAiq23RawamV3GHKP8='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-jCB7zBNRtOUynrPE9+gxdu3IJGpF/fqbhuMjahSvzok='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -81,7 +81,7 @@
   client is this address with ?offer=<32 hex>. With the app installed it
   opens the confirm screen in the app (app/+native-intent.tsx). When it
   opens here instead, the page says their pro booked them, to get the app
-  and tap the link in their text again, and "Open your booking" uses the
+  and tap the link in their text or email again, and "Open your booking" uses the
   app's own address (booknstyle://offer/<token>, or an intent: link on
   Android). On a computer it asks them to open the link on their phone. It
   reads nothing and never shows the pro, the time or the price.
@@ -405,7 +405,7 @@
       return;
     }
     setTitle('Your pro booked ', 'you');
-    $('sub').textContent = 'Get the app, then tap the link in your text again.';
+    $('sub').textContent = 'Get the app, then tap the link in your text or email again.';
     var path = 'offer/' + token;
     $('open').href = onAndroid
       ? 'intent://' + path + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
