@@ -11,8 +11,8 @@
 //   * No long dashes, no prices (prices live next to each page's plan cards).
 //
 // Nothing here talks to a server or sets anything on the page by itself.
-// A page that can't load this file treats Signature as closed and looks
-// exactly as it did before Signature.
+// A page that can't load this file offers nothing new (no choice, no move
+// up), but still shows a Signature plan as Signature, from the server.
 (function () {
   'use strict';
   window.BNS_SIGNATURE = Object.freeze({

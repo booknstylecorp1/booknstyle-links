@@ -194,7 +194,8 @@
   if (fromApp && (checkout || portalDone)) {
     if (checkout === 'success') {
       $('return-title').textContent = 'You’re all set';
-      $('return-text').textContent = 'Your Pro plan is ready. Open BookNStyle to keep going.';
+      // Tier-neutral: the app sends both Pro and Signature checkouts here.
+      $('return-text').textContent = 'Your plan is ready. Open BookNStyle to keep going.';
     } else if (checkout === 'cancel') {
       $('return-title').textContent = 'No changes made';
       $('return-text').textContent = 'You weren’t charged. Open BookNStyle to go back.';
@@ -357,6 +358,10 @@
   // signed-in pro, or null (an error, or a server from before 310).
   // ---------------------------------------------------------------------
   var sig = null;
+  // The Signature read failed on a server that has it (not "no such
+  // function", which is a server from before 310): the page can't tell Pro
+  // from Signature, so a bought plan is not drawn with a guessed price.
+  var sigFailed = false;
   var shownUser = null;     // the user the account view is drawn for
   var sigMove = null;       // 'up' or 'down' while the confirm step shows
   var payFixUrl = null;     // Stripe's card page after a move up wasn't paid
@@ -371,8 +376,10 @@
   function sigOpen() { return !!(sig && sig.open === true && sigPage()); }
   // A website plan on Signature: always shown as Signature, and it can always
   // move back to Pro, even with the switch closed (the server allows that move).
-  function onWebSignature() { return !!(sig && sig.tier === 'signature' && sig.source === 'stripe' && sigPage()); }
-  function onAppleSignature() { return !!(sig && sig.tier === 'signature' && sig.source === 'apple' && sigPage()); }
+  // The plan's own tier: read from the server even when /assets/signature.js
+  // didn't load, so a Signature plan is never shown with the Pro price.
+  function onWebSignature() { return !!(sig && sig.tier === 'signature' && sig.source === 'stripe'); }
+  function onAppleSignature() { return !!(sig && sig.tier === 'signature' && sig.source === 'apple'); }
   function selectedTier() {
     if (!sigOpen()) return 'pro';
     var c = document.querySelector('input[name="tier"]:checked');
@@ -396,13 +403,19 @@
     small.textContent = ' ' + per;
     el.appendChild(small);
   }
+  // A server from before 310 has no get_signature_access (PostgREST answers
+  // 404, PGRST202): that is not a failure, the page is today's page.
+  function noSuchFunction(res) {
+    var e = res && res.error;
+    return !!(res && (res.status === 404 || (e && (e.code === 'PGRST202' || e.code === '42883'))));
+  }
   function loadSig() {
-    if (!sigPage()) { sig = null; return Promise.resolve(null); }
     return client.rpc('get_signature_access').then(function (res) {
       var d = res && !res.error ? res.data : null;
       sig = d && typeof d === 'object' && !Array.isArray(d) && typeof d.open === 'boolean' ? d : null;
+      sigFailed = !!(res && res.error) && !noSuchFunction(res);
       return sig;
-    }, function () { sig = null; return null; });
+    }, function () { sig = null; sigFailed = true; return null; });
   }
   // A website plan in its own first free period (the card free month, or a
   // plan added during the free days): a move between Pro and Signature costs
@@ -415,9 +428,14 @@
   function periodLeft(period) {
     var end = new Date(plan && plan.current_period_end);
     if (isNaN(end.getTime())) return null;
-    var start = new Date(end.getTime());
-    if (period === 'annual') start.setUTCFullYear(start.getUTCFullYear() - 1);
-    else start.setUTCMonth(start.getUTCMonth() - 1);
+    // Stripe keeps the anchor day and clamps it to a short month's last day
+    // (a period ending March 31 started February 28), so clamp here too.
+    var y = end.getUTCFullYear() - (period === 'annual' ? 1 : 0);
+    var m = end.getUTCMonth() - (period === 'annual' ? 0 : 1);
+    if (m < 0) { m += 12; y -= 1; }
+    var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    var start = new Date(Date.UTC(y, m, Math.min(end.getUTCDate(), last),
+      end.getUTCHours(), end.getUTCMinutes(), end.getUTCSeconds()));
     var total = end.getTime() - start.getTime();
     var left = end.getTime() - Date.now();
     if (total <= 0 || left <= 0) return null;
@@ -491,6 +509,11 @@
       show('plan-notpro');
       return;
     }
+    // A bought plan with its tier unknown (the Signature read failed): no
+    // guessed price, title or move. Reload to read it again.
+    if (sigFailed && planBought(plan) && (plan.source === 'stripe' || plan.source === 'apple')) {
+      throw new Error('signature access unread');
+    }
     $('account-title').textContent = onWebSignature() || onAppleSignature() ? 'Your Signature plan' : 'Your Pro plan';
     var status = plan.status || 'none';
 
@@ -512,9 +535,20 @@
         $('active-text').textContent = plan.cancel_at_period_end
           ? appleText + ' It is set to end on ' + (longDate(plan.current_period_end) || 'the date in your Apple settings') + '. You keep full access until then.'
           : appleText;
-        // Signature open, an Apple Pro plan: Apple moves it, in the app.
+        // Signature open, an Apple Pro plan: Apple moves it, in the app. In
+        // the free month the app offers it only from choice_opens_at (Apple
+        // charges at once and ends the free month), so say that, as the app does.
         if (sigOpen() && sig.source === 'apple' && sig.tier === 'pro' && !plan.cancel_at_period_end) {
-          $('active-text').textContent += ' To move up to Signature, open BookNStyle on your iPhone, or go to Settings > Apple Account > Subscriptions.';
+          var opens = sig.free_month ? new Date(sig.choice_opens_at || '') : null;
+          if (sig.free_month && !(opens && !isNaN(opens.getTime()) && opens.getTime() <= Date.now())) {
+            $('active-text').textContent += ' ' + sigKit().freeMonth + (opens && longDate(opens)
+              ? ' You can move up to Signature in BookNStyle on your iPhone from ' + longDate(opens) + ', near the end of your free month.'
+              : ' You can move up to Signature in BookNStyle on your iPhone near the end of your free month.');
+          } else if (sig.free_month) {
+            $('active-text').textContent += ' To move up to Signature, open BookNStyle on your iPhone. Through Apple, Signature starts and is charged the day you confirm, and your free month ends.';
+          } else {
+            $('active-text').textContent += ' To move up to Signature, open BookNStyle on your iPhone, or go to Settings > Apple Account > Subscriptions.';
+          }
         }
         show('plan-active');
         return;
@@ -535,7 +569,7 @@
           : ' You can also start your plan now.');
         // Signature open: the free month already has it; the choice of Pro or
         // Signature is for after it, and nothing is charged before its end.
-        if (sigOpen()) until.textContent += ' ' + sigKit().freeMonth + ' Choose Pro or Signature for after it.';
+        if (sigOpen()) until.textContent += ' Your 30 free days include every Signature feature. Choose Pro or Signature for after them.';
         until.hidden = false;
       }
       presetTier();
@@ -586,6 +620,12 @@
           : 'Your plan is active. The BookNStyle app shows anything left before clients can book you.';
       }
       $('active-date').textContent = date || 'Not available';
+      // Paid Signature, but closed for this pro now (the switch or the allow
+      // list): the server has turned its features off. Say so, with a way out.
+      if (onWebSignature() && sig.open !== true && !plan.cancel_at_period_end) {
+        $('active-text').textContent += ' Signature features are paused for your account right now. ' +
+          (sigPage() ? 'You can move back to Pro below, or write' : 'Write') + ' to support@booknstyle.com and we will help.';
+      }
       renderSigBlock();
       show('plan-active');
       return;
@@ -688,21 +728,30 @@
           var diff = left === null ? null : Math.round((CENTS.signature[to] - CENTS.pro[from]) * left);
           text = (diff === null ? 'You’re charged today' : 'You’re charged about ' + money(diff) + ' plus tax today') +
             ' for Signature for the rest of this billing period, less what’s left of your Pro plan. Then ' +
-            SIG_PRICES[to].label + each.replace('.', '') + ', from ' + end + '.';
+            SIG_PRICES[to].label + each.replace('.', '') + ', from ' + end + ', until you cancel.';
         } else {
           var unused = left === null ? null : Math.round(CENTS.pro[from] * left);
           text = (unused === null ? 'You’re charged today' : 'You’re charged about ' + money(CENTS.signature.annual - unused) + ' plus tax today') +
-            ' for one year of Signature, less the unused part of this month. Your next bill is one year from today.';
+            ' for one year of Signature, less the unused part of this month. Then ' + SIG_PRICES.annual.label +
+            ' plus tax once a year, on that same date each year, until you cancel.';
         }
         fine = 'Signature starts only once this charge goes through. Sales tax is added where it applies, based on the address we have for your business, and shown separately on your receipt.';
         go = 'Move up and pay today';
       }
+      // The plan choice's cancel line, here too.
+      fine = (fine ? fine + ' ' : '') + 'If you cancel, you keep access until the end of your billing period.';
       $('sig-confirm-consent').hidden = false;
     } else {
       $('sig-confirm-title').textContent = 'Move back to Pro';
       $('sig-period-box').hidden = true;
       var proEach = from === 'annual' ? ' plus tax once a year.' : ' plus tax each month.';
-      text = free
+      // A referral month is a free trial on Stripe: no Signature time was paid
+      // for in it, so there is nothing to credit.
+      var referralEnd = sig && sig.referral_month_ends_at ? longDate(sig.referral_month_ends_at) : '';
+      text = referralEnd
+        ? 'Your plan moves to Pro now. Nothing is charged today. Your next bill, on ' + referralEnd + ', is for Pro: ' +
+          PRICES[from].label + proEach + ' Arrival check-in and the other Signature features stop now.'
+        : free
         ? 'Nothing is charged today. Your first charge, on ' + end + ', is for Pro: ' + PRICES[from].label + proEach +
           ' Your free month keeps every Signature feature until it ends.'
         : 'Your plan moves to Pro now. Nothing is charged today: the unused part of Signature comes off your next bill, on ' + end +
@@ -756,7 +805,9 @@
   // page shows what is true now.
   function sigRefusal(status, answer) {
     var code = answer && typeof answer.code === 'string' ? answer.code : '';
-    var text = answer && typeof answer.error === 'string' ? answer.error : '';
+    var text = answer && typeof answer.error === 'string' ? answer.error.trim() : '';
+    // The server's words, always ending a sentence before the page adds its own.
+    if (text && !/[.!?]$/.test(text)) text += '.';
     if (status === 503) {
       notice('account-notice', 'error', 'Paying on our website opens soon. Please check back shortly, or write to support@booknstyle.com and we will help.');
       return;
@@ -785,6 +836,7 @@
     var button = $('sig-confirm-go');
     var free = inFreePeriod();
     var end = longDate(plan && plan.current_period_end) || 'the date shown';
+    var referralEnd = sig && sig.referral_month_ends_at ? longDate(sig.referral_month_ends_at) : '';
     notice('account-notice', 'info', '');
     payFixUrl = null;
     busy(button, true, tier === 'signature' ? 'Moving up…' : 'Moving to Pro…');
@@ -809,6 +861,7 @@
           ? (a.in_free_period ? 'Done. You’re on Signature. Your first charge, on ' + end + ', is for Signature.'
                               : 'Done. You’re on Signature now. Your receipt is under Manage billing.')
           : (a.in_free_period ? 'Done. You’re back on Pro. Your first charge, on ' + end + ', is for Pro.'
+                              : referralEnd ? 'Done. You’re back on Pro. Your next bill, on ' + referralEnd + ', is for Pro.'
                               : 'Done. You’re back on Pro. The unused part of Signature comes off your next bill.');
         busy(button, false);
         showAccount(shownUser, done + (seen ? '' : ' It can take a minute to show here.'), 'ok');
