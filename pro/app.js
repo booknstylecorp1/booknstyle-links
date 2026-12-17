@@ -631,9 +631,10 @@
           : 'Your plan is active. The BookNStyle app shows anything left before clients can book you.';
       }
       $('active-date').textContent = date || 'Not available';
-      // Paid Signature whose features the server has turned off (only its
-      // emergency stop does that now: a paid plan keeps them while Signature
-      // is closed to new buyers). Say so, with a way out.
+      // A Signature plan whose features the server has turned off: its
+      // emergency stop, or a plan still in its free period (it has paid
+      // nothing) while Signature is closed for the pro. A paid plan keeps
+      // them while Signature is closed to new buyers. Say so, with a way out.
       if (onWebSignature() && sig.features === false && !plan.cancel_at_period_end) {
         $('active-text').textContent += ' Signature features are paused for your account right now. ' +
           (sigPage() ? 'You can move back to Pro below, or write' : 'Write') + ' to support@booknstyle.com and we will help.';

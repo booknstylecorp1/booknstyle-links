@@ -496,7 +496,14 @@
       var sigEnds = !!(from && from.signature && !withSig);
       var newCents = cents(t, period, withSig);
       var oldCents = from ? cents(tierOf(from.tier), from.plan, !!from.signature) : 0;
-      $('choose-fine').textContent = (from && from.plan === 'monthly' && period === 'annual'
+      // A shop referral month (the Shop plan is paid from day one, so a
+      // trialing plan is always one): Stripe's trial bills nothing for a
+      // change today and leaves no credit; the new plan's price starts on
+      // the referral month's end date.
+      var referralEnd = data.plan && data.plan.status === 'trialing' ? longDate(data.plan.current_period_end) : '';
+      $('choose-fine').textContent = (referralEnd
+        ? 'Nothing is charged today, and no credit is left: your free referral month goes on. Your next bill, on ' + referralEnd + ', is for the new plan.'
+        : from && from.plan === 'monthly' && period === 'annual'
         ? 'Your annual plan starts today. You’re charged today for one year of the new plan, less the unused part of this month. Your next bill is one year from today.'
         : from && from.plan === 'annual' && period === 'monthly'
         ? 'Your monthly plan starts today. The unused part of your annual plan comes off today’s charge, and anything left over stays on your account as a credit that comes off your next bills until it is used up. If your plan ends with credit left over, we refund it to your card.'
