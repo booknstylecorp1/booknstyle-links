@@ -428,6 +428,17 @@
   function periodLeft(period) {
     var end = new Date(plan && plan.current_period_end);
     if (isNaN(end.getTime())) return null;
+    // The server keeps only the period's end, so its start is worked out from
+    // it. That can be off when the end fell on a short month's last day
+    // (Stripe clamps the bill day: a plan billed on the 31st ends April 30,
+    // and one billed on the 30th ends there too, after different starts), or
+    // on February 28 for a yearly plan first billed on February 29. Then no
+    // amount is shown, only the words.
+    var endDay = end.getUTCDate();
+    var monthLast = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
+    if (period === 'annual' ? (end.getUTCMonth() === 1 && endDay === 28 && monthLast === 28) : (endDay === monthLast && monthLast < 31)) {
+      return null;
+    }
     // Stripe keeps the anchor day and clamps it to a short month's last day
     // (a period ending March 31 started February 28), so clamp here too.
     var y = end.getUTCFullYear() - (period === 'annual' ? 1 : 0);
@@ -620,9 +631,10 @@
           : 'Your plan is active. The BookNStyle app shows anything left before clients can book you.';
       }
       $('active-date').textContent = date || 'Not available';
-      // Paid Signature, but closed for this pro now (the switch or the allow
-      // list): the server has turned its features off. Say so, with a way out.
-      if (onWebSignature() && sig.open !== true && !plan.cancel_at_period_end) {
+      // Paid Signature whose features the server has turned off (only its
+      // emergency stop does that now: a paid plan keeps them while Signature
+      // is closed to new buyers). Say so, with a way out.
+      if (onWebSignature() && sig.features === false && !plan.cancel_at_period_end) {
         $('active-text').textContent += ' Signature features are paused for your account right now. ' +
           (sigPage() ? 'You can move back to Pro below, or write' : 'Write') + ' to support@booknstyle.com and we will help.';
       }

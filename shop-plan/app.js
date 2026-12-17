@@ -63,8 +63,9 @@
   // When a change takes effect: the server's rule (_shared/shopBilling.ts
   // changeTiming), shown here so the owner knows before pressing. The server
   // decides; this only words it. Shop Signature on the same size and period:
-  // adding it is now, dropping it waits for the end of the period. Dropping
-  // it with a size change in the same period that costs no more waits too.
+  // adding it is now, dropping it waits for the end of the period. More
+  // seats are always now, even when Shop Signature is dropped with them (it
+  // ends today; a cheaper plan leaves a credit).
   function timing(from, to) {
     if (from.tier === to.tier && from.plan === to.plan) {
       if (!!from.signature === !!to.signature) return 'same';
@@ -73,9 +74,7 @@
     // Annual to a bigger monthly plan: at once, the unused part of the year
     // credited (owner, Nov 28 2026). Annual to monthly otherwise waits.
     if (from.plan === 'annual' && to.plan === 'monthly') return tierOf(to.tier).seats > tierOf(from.tier).seats ? 'now' : 'at_period_end';
-    if (tierOf(to.tier).seats < tierOf(from.tier).seats) return 'at_period_end';
-    if (from.signature && !to.signature && from.plan === to.plan && cents(tierOf(to.tier), to.plan, false) <= cents(tierOf(from.tier), from.plan, true)) return 'at_period_end';
-    return 'now';
+    return tierOf(to.tier).seats < tierOf(from.tier).seats ? 'at_period_end' : 'now';
   }
 
   function $(id) { return document.getElementById(id); }
@@ -491,12 +490,22 @@
     } else if (when === 'now') {
       start.textContent = 'Change to Shop ' + t.seats + (withSig && !(from && from.signature) ? ' with Shop Signature' : '') + ' now';
       // Monthly to annual: Stripe starts a new year today (the bill date moves).
+      // Shop Signature dropped with more seats (always now): it ends today.
+      // In the same period, a new plan that costs less leaves a credit, one
+      // that costs the same is nothing today, one that costs more is charged.
+      var sigEnds = !!(from && from.signature && !withSig);
+      var newCents = cents(t, period, withSig);
+      var oldCents = from ? cents(tierOf(from.tier), from.plan, !!from.signature) : 0;
       $('choose-fine').textContent = (from && from.plan === 'monthly' && period === 'annual'
         ? 'Your annual plan starts today. You’re charged today for one year of the new plan, less the unused part of this month. Your next bill is one year from today.'
         : from && from.plan === 'annual' && period === 'monthly'
         ? 'Your monthly plan starts today. The unused part of your annual plan comes off today’s charge, and anything left over stays on your account as a credit that comes off your next bills until it is used up. If your plan ends with credit left over, we refund it to your card.'
+        : sigEnds && newCents < oldCents
+        ? 'Nothing is charged today. The new plan costs less, so what’s left of your current plan is more than the new plan for the rest of this billing period. The difference stays on your account as a credit that comes off your next bills until it is used up. If your plan ends with credit left over, we refund it to your card.'
+        : sigEnds && newCents === oldCents
+        ? 'Nothing is charged today: the new plan costs the same as your current one.'
         : 'You’re charged today for the rest of this billing period on the new plan, less what’s left of your current one.') +
-        (from && from.signature && !withSig ? ' Shop Signature ends today, and arrival check-in with a code stops for visits at your shop.' : '') +
+        (sigEnds ? ' Shop Signature ends today, and arrival check-in with a code stops for visits at your shop.' : '') +
         then + tax + replacesText();
     } else {
       var on = longDate(data.plan && data.plan.current_period_end) || 'the end of your billing period';
@@ -572,7 +581,11 @@
     var sigOn = !!(to && to.signature && !(from && from.signature));
     if (sigOn) parts.push('Shop Signature is on for your shop now.');
     var sigOff = !!(from && from.signature && !(to && to.signature));
-    if (sigOff) parts.push('Shop Signature is off now.');
+    if (sigOff) parts.push('Shop Signature ended today.');
+    // More seats with Shop Signature dropped: the cheaper plan's difference.
+    if (sigOff && !monthly && answer && typeof answer.credit_cents === 'number' && answer.credit_cents > 0) {
+      parts.push(dollarsCents(answer.credit_cents) + ' of credit is on your account for your next bills.');
+    }
     if (!more && !yearly && !monthly && !sigOn) parts.push('Your new plan is on.');
     // Nothing is charged when the credit covers today's bill: no receipt then.
     var charged = !answer || typeof answer.paid_today_cents !== 'number' || answer.paid_today_cents > 0;
@@ -655,9 +668,10 @@
         $('active-text').textContent = shop.suspended
           ? SHOP_PAUSED
           : 'You’re all set. Your team can take bookings.';
-        // Paid Shop Signature, but Signature is closed for this owner now:
-        // the server has turned its features off. Say so, with a way out.
-        if (planSignature() === true && !(sig && sig.open === true)) {
+        // Paid Shop Signature whose features the server has turned off (only
+        // its emergency stop does that now: a paid plan keeps them while
+        // Signature is closed to new buyers). Say so, with a way out.
+        if (planSignature() === true && shopSig() && shopSig().signature === false) {
           $('active-text').textContent += ' Shop Signature features are paused for your shop right now. You can remove Shop Signature under Change plan, or write to support@booknstyle.com and we will help.';
         }
         show('change-open'); show('cancel'); hide('resume');
