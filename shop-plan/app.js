@@ -557,6 +557,12 @@
     }
     var from = new Date();
     if (when === 'at_period_end' && data && data.plan && data.plan.current_period_end) from = new Date(data.plan.current_period_end);
+    // A change today in a shop referral month (a trialing Shop plan is always
+    // one): the new plan's first bill is the referral month's end, so the year
+    // runs from that date, the same date the words above the button give.
+    if (when === 'now' && mode === 'change' && data && data.plan && data.plan.status === 'trialing' && data.plan.current_period_end) {
+      from = new Date(data.plan.current_period_end);
+    }
     var renews = new Date(from.getTime());
     renews.setFullYear(renews.getFullYear() + 1);
     $('choose-renewal').textContent = yearlyLine(longDate(renews), dollars(cents(t, 'annual', wantSig())));
