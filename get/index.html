@@ -160,6 +160,20 @@
   var appStore = link('appStore');
   var googlePlay = link('googlePlay');
 
+  // AD TAG: /get/?c=ig-pro-ny passes the ad's name to the stores, so each
+  // store counts installs per ad. No tag, or an odd one: the plain links, as
+  // before. APPLE_PT is the account number inside any App Store Connect
+  // campaign link (not a secret); while it is empty Apple gets no tag.
+  var APPLE_PT = '';
+  var tag = (/[?&]c=([a-z0-9-]{1,40})(?:&|$)/.exec(location.search) || [])[1] || '';
+  if (tag && appStore && APPLE_PT) {
+    appStore += '?pt=' + APPLE_PT + '&ct=' + tag + '&mt=8';
+  }
+  if (tag && googlePlay) {
+    googlePlay += '&referrer=' + encodeURIComponent(
+      'utm_source=' + tag.split('-')[0] + '&utm_medium=paid&utm_campaign=' + tag);
+  }
+
   // Manual choices, in case a browser blocks the automatic redirect.
   var box = document.getElementById('links');
   function addLink(href, text) {
