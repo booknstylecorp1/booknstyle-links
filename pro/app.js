@@ -54,6 +54,23 @@
     annual: { label: '$216', per: '/year + tax', then: ' Then $216 plus tax once a year, on that same date each year. 10% less than paying monthly.' }
   };
 
+  // SIGNATURE (migration 310; the server's SIGNATURE_PRICE_CENTS in
+  // _shared/signatureTier.ts). Everything Signature on this page shows only
+  // when the server's get_signature_access says it is open for this pro
+  // (sig.open). Closed, or a server from before 310, or /assets/signature.js
+  // not loaded: the page is exactly as it was. The server decides every move;
+  // this page only words it.
+  var SIG_PRICES = {
+    monthly: { label: '$30', per: '/month + tax', then: ' Then $30 plus tax each month on that same date.' },
+    annual: { label: '$324', per: '/year + tax', then: ' Then $324 plus tax once a year, on that same date each year. 10% less than paying monthly.' }
+  };
+  var PLAN_NOTES = {
+    pro: 'Save 10% · $24/yr. $18/mo billed once a year, vs $20/mo monthly, before tax.',
+    signature: 'Save 10% · $36/yr. $27/mo billed once a year, vs $30/mo monthly, before tax.'
+  };
+  var CENTS = { pro: { monthly: 2000, annual: 21600 }, signature: { monthly: 3000, annual: 32400 } };
+  var SIG_GOOGLE_LINE = 'Your plan is billed through Google Play. To move to Signature, cancel it in Google Play, then choose Signature on this page once it ends.';
+
   function $(id) { return document.getElementById(id); }
   function show(id) { $(id).hidden = false; }
   function hide(id) { $(id).hidden = true; }
@@ -164,6 +181,9 @@
   var paidReturn = checkout === 'success';
   // A signed link from a billing email that couldn't be opened (pro-billing-link).
   var linkProblem = params.get('link') === 'problem';
+  // The iPhone app's "Upgrade on our website" link (?tier=signature): open on
+  // Signature, once, when it is open for this pro.
+  var wantSignature = params.get('tier') === 'signature';
   var LINK_PROBLEM_TEXT = 'That link couldn’t be opened. Email support@booknstyle.com and we’ll send your receipt or help with your plan.';
   if ((checkout || portalDone || fromApp || linkProblem) && history.replaceState) {
     try { history.replaceState(null, '', '/pro/' + location.hash); } catch (e) { /* keep it */ }
@@ -332,11 +352,111 @@
     return checked && checked.value === 'monthly' ? 'monthly' : 'annual';
   }
 
+  // ---------------------------------------------------------------------
+  // Signature. `sig` is get_signature_access (migration 310) for the
+  // signed-in pro, or null (an error, or a server from before 310).
+  // ---------------------------------------------------------------------
+  var sig = null;
+  var shownUser = null;     // the user the account view is drawn for
+  var sigMove = null;       // 'up' or 'down' while the confirm step shows
+  var payFixUrl = null;     // Stripe's card page after a move up wasn't paid
+  var pricesDrawn = false;  // the plan cards were redrawn for a tier
+
+  function sigKit() {
+    var k = window.BNS_SIGNATURE;
+    return k && Array.isArray(k.features) ? k : null;
+  }
+  // This copy of the page has the Signature parts (an older cached HTML may not).
+  function sigPage() { return !!($('tier-choose') && $('sig-block') && $('sig-confirm') && sigKit()); }
+  function sigOpen() { return !!(sig && sig.open === true && sigPage()); }
+  // A website plan on Signature: always shown as Signature, and it can always
+  // move back to Pro, even with the switch closed (the server allows that move).
+  function onWebSignature() { return !!(sig && sig.tier === 'signature' && sig.source === 'stripe' && sigPage()); }
+  function onAppleSignature() { return !!(sig && sig.tier === 'signature' && sig.source === 'apple' && sigPage()); }
+  function selectedTier() {
+    if (!sigOpen()) return 'pro';
+    var c = document.querySelector('input[name="tier"]:checked');
+    return c && c.value === 'signature' ? 'signature' : 'pro';
+  }
+  function money(cents) { return '$' + (Math.max(0, cents) / 100).toFixed(2); }
+  function fillList(id, lines) {
+    var list = $(id);
+    while (list.firstChild) list.removeChild(list.firstChild);
+    lines.forEach(function (line) {
+      var li = document.createElement('li');
+      li.textContent = line;
+      list.appendChild(li);
+    });
+  }
+  function setPrice(id, label, per) {
+    var el = $(id);
+    while (el.firstChild) el.removeChild(el.firstChild);
+    el.appendChild(document.createTextNode(label));
+    var small = document.createElement('small');
+    small.textContent = ' ' + per;
+    el.appendChild(small);
+  }
+  function loadSig() {
+    if (!sigPage()) { sig = null; return Promise.resolve(null); }
+    return client.rpc('get_signature_access').then(function (res) {
+      var d = res && !res.error ? res.data : null;
+      sig = d && typeof d === 'object' && !Array.isArray(d) && typeof d.open === 'boolean' ? d : null;
+      return sig;
+    }, function () { sig = null; return null; });
+  }
+  // A website plan in its own first free period (the card free month, or a
+  // plan added during the free days): a move between Pro and Signature costs
+  // nothing today. A referral month is not one (the server refuses a move up then).
+  function inFreePeriod() {
+    return !!(plan && plan.status === 'trialing' && !(sig && sig.referral_month_ends_at));
+  }
+  // The part of the current period still to run, 0 to 1 (Stripe prorates by
+  // the second). The period start is one month or one year before its end.
+  function periodLeft(period) {
+    var end = new Date(plan && plan.current_period_end);
+    if (isNaN(end.getTime())) return null;
+    var start = new Date(end.getTime());
+    if (period === 'annual') start.setUTCFullYear(start.getUTCFullYear() - 1);
+    else start.setUTCMonth(start.getUTCMonth() - 1);
+    var total = end.getTime() - start.getTime();
+    var left = end.getTime() - Date.now();
+    if (total <= 0 || left <= 0) return null;
+    return Math.min(1, left / total);
+  }
+
+  // Pro or Signature on the plan choice (only while Signature is open for
+  // this pro): the two cards' prices, what is included, the consent line.
+  function renderTierChoice() {
+    if (!sigPage()) return;
+    var open = sigOpen();
+    var tier = selectedTier();
+    $('tier-choose').hidden = !open;
+    $('choose-consent').hidden = !(open && tier === 'signature');
+    $('sig-benefits-box').hidden = !(open && tier === 'signature');
+    $('pro-benefits').hidden = open && tier === 'signature';
+    $('plan-legend').textContent = open ? 'How often to pay' : 'Choose a plan';
+    if (!open && !pricesDrawn) return;
+    $('tier-pro').classList.toggle('selected', tier === 'pro');
+    $('tier-signature').classList.toggle('selected', tier === 'signature');
+    var prices = tier === 'signature' ? SIG_PRICES : PRICES;
+    setPrice('price-annual', prices.annual.label, prices.annual.per);
+    setPrice('price-monthly', prices.monthly.label, prices.monthly.per);
+    $('note-annual').textContent = PLAN_NOTES[tier];
+    pricesDrawn = tier === 'signature';
+    if (open && tier === 'signature') {
+      var kit = sigKit();
+      $('sig-choose-pitch').textContent = kit.pitch;
+      $('sig-choose-honest').textContent = kit.honest;
+      fillList('sig-benefits', ['Everything in Pro'].concat(kit.features));
+    }
+  }
+
   function renderChoose() {
     var chosen = selectedPlan();
     $('plan-annual').classList.toggle('selected', chosen === 'annual');
     $('plan-monthly').classList.toggle('selected', chosen === 'monthly');
-    var price = PRICES[chosen];
+    renderTierChoice();
+    var price = (selectedTier() === 'signature' ? SIG_PRICES : PRICES)[chosen];
     var freeDays = onFreeDaysOnly(plan);
     var trial = !freeDays && !!(plan && plan.trial_eligible);
     $('start').textContent = freeDays
@@ -355,6 +475,7 @@
 
   function renderPlan(user) {
     ['plan-notpro', 'plan-active', 'plan-problem', 'plan-choose'].forEach(hide);
+    resetSigBlock();
     if ($('free-until')) hide('free-until');
     $('who-email').textContent = user.email || '';
     var sub = $('account-sub');
@@ -370,7 +491,7 @@
       show('plan-notpro');
       return;
     }
-    $('account-title').textContent = 'Your Pro plan';
+    $('account-title').textContent = onWebSignature() || onAppleSignature() ? 'Your Signature plan' : 'Your Pro plan';
     var status = plan.status || 'none';
 
     // Billed through Apple (In-App Purchase on the iPhone, migration 051).
@@ -384,13 +505,17 @@
     if (plan.source === 'apple') {
       if (ACTIVE.indexOf(status) >= 0) {
         $('active-badge').textContent = status === 'trialing' ? 'Free month' : 'Active';
-        $('active-plan').textContent = plan.plan === 'annual' ? 'Annual plan' : 'Monthly plan';
+        $('active-plan').textContent = (onAppleSignature() ? 'Signature · ' : '') + (plan.plan === 'annual' ? 'Annual plan' : 'Monthly plan');
         $('active-date-row').hidden = true;
         $('manage').hidden = true;
         $('manage-fine').hidden = true;
         $('active-text').textContent = plan.cancel_at_period_end
           ? appleText + ' It is set to end on ' + (longDate(plan.current_period_end) || 'the date in your Apple settings') + '. You keep full access until then.'
           : appleText;
+        // Signature open, an Apple Pro plan: Apple moves it, in the app.
+        if (sigOpen() && sig.source === 'apple' && sig.tier === 'pro' && !plan.cancel_at_period_end) {
+          $('active-text').textContent += ' To move up to Signature, open BookNStyle on your iPhone, or go to Settings > Apple Account > Subscriptions.';
+        }
         show('plan-active');
         return;
       }
@@ -408,8 +533,12 @@
         until.textContent = freeUntilText() + (freeDaysRunning()
           ? ' Start your plan now or any time before then, and keep taking bookings after.'
           : ' You can also start your plan now.');
+        // Signature open: the free month already has it; the choice of Pro or
+        // Signature is for after it, and nothing is charged before its end.
+        if (sigOpen()) until.textContent += ' ' + sigKit().freeMonth + ' Choose Pro or Signature for after it.';
         until.hidden = false;
       }
+      presetTier();
       renderChoose();
       show('plan-choose');
       return;
@@ -432,13 +561,17 @@
       $('manage-fine').hidden = !billed;
       if (!billed) {
         $('active-plan').textContent = 'Pro';
-        $('active-text').textContent = 'Your Pro plan is set up by BookNStyle. There’s nothing to pay here.';
+        $('active-text').textContent = sigOpen() && sig.source === 'google'
+          ? SIG_GOOGLE_LINE
+          : 'Your Pro plan is set up by BookNStyle. There’s nothing to pay here.';
         show('plan-active');
         return;
       }
       // Website prices only: an iPhone plan has Apple's price, and Apple handles
       // its tax. An Apple plan is handled further up and never reaches this.
-      $('active-plan').textContent = plan.plan === 'annual' ? 'Annual · $216/year + tax' : 'Monthly · $20/month + tax';
+      $('active-plan').textContent = onWebSignature()
+        ? (plan.plan === 'annual' ? 'Signature · Annual · $324/year + tax' : 'Signature · Monthly · $30/month + tax')
+        : plan.plan === 'annual' ? 'Annual · $216/year + tax' : 'Monthly · $20/month + tax';
       var date = longDate(plan.current_period_end);
       if (plan.cancel_at_period_end) {
         $('active-date-label').textContent = 'Ends on';
@@ -453,6 +586,7 @@
           : 'Your plan is active. The BookNStyle app shows anything left before clients can book you.';
       }
       $('active-date').textContent = date || 'Not available';
+      renderSigBlock();
       show('plan-active');
       return;
     }
@@ -460,8 +594,230 @@
       show('plan-problem');
       return;
     }
+    presetTier();
     renderChoose();
     show('plan-choose');
+  }
+
+  // The app's ?tier=signature link: Signature chosen once, when it is open.
+  function presetTier() {
+    if (!wantSignature || !sigOpen()) return;
+    wantSignature = false;
+    var input = document.querySelector('input[name="tier"][value="signature"]');
+    if (input) input.checked = true;
+  }
+
+  function resetSigBlock() {
+    if (!sigPage()) return;
+    ['sig-block', 'sig-up', 'sig-up-line', 'sig-down-open', 'sig-note', 'sig-confirm', 'sig-pay-fix'].forEach(hide);
+    $('manage').hidden = false;
+    $('manage-fine').hidden = false;
+    sigMove = null;
+  }
+
+  // A website plan, live and billed: move up to Signature (open only), or
+  // back to Pro (always, from Signature).
+  function renderSigBlock() {
+    if (!sigPage() || !sig || sig.source !== 'stripe' || !plan || plan.source !== 'stripe' || !plan.plan) return;
+    if (ACTIVE.indexOf(plan.status) < 0) return;
+    if (payFixUrl && STRIPE_URL.test(payFixUrl)) show('sig-pay-fix');
+    if (sig.tier === 'signature') {
+      if (plan.cancel_at_period_end) return;
+      show('sig-down-open');
+      show('sig-block');
+      return;
+    }
+    if (!sigOpen() || sig.tier !== 'pro') return;
+    var kit = sigKit();
+    $('sig-up-pitch').textContent = kit.pitch;
+    $('sig-up-honest').textContent = kit.honest;
+    fillList('sig-up-list', ['Everything in Pro'].concat(kit.features));
+    var line = '';
+    var canMove = false;
+    if (plan.cancel_at_period_end) {
+      line = 'Your plan is set to end. To move up, turn renewal back on under Manage billing first.';
+    } else if (sig.referral_month_ends_at) {
+      // The server refuses a move up in a referral month (code referral_month).
+      line = 'You can move up after your free referral month ends on ' + (longDate(sig.referral_month_ends_at) || 'its end date') + '.';
+    } else {
+      canMove = true;
+      if (inFreePeriod()) {
+        line = sigKit().freeMonth + ' Move up now and your first charge, on ' +
+          (longDate(plan.current_period_end) || 'the end of your free month') + ', is for Signature. Nothing is charged today.';
+      }
+    }
+    $('sig-up-line').textContent = line;
+    $('sig-up-line').hidden = !line;
+    $('sig-up-open').hidden = !canMove;
+    show('sig-up');
+    show('sig-block');
+  }
+
+  function sigPeriodChosen() {
+    var c = document.querySelector('input[name="sig-period"]:checked');
+    return c && c.value === 'annual' ? 'annual' : 'monthly';
+  }
+
+  // Before the pro confirms: what the move does and what is charged today.
+  function renderConfirm() {
+    var from = plan.plan === 'annual' ? 'annual' : 'monthly';
+    var free = inFreePeriod();
+    var end = longDate(plan.current_period_end) || 'the end of your billing period';
+    var text, fine = '', go;
+    if (sigMove === 'up') {
+      $('sig-confirm-title').textContent = 'Move up to Signature';
+      // A monthly plan may move up to monthly or annual Signature; a yearly
+      // plan stays yearly (as today, a plan never switches to monthly mid-year).
+      $('sig-period-box').hidden = from !== 'monthly';
+      if (from !== 'monthly') {
+        document.querySelector('input[name="sig-period"][value="annual"]').checked = true;
+      }
+      $('sig-monthly-price').textContent = SIG_PRICES.monthly.label;
+      $('sig-annual-price').textContent = SIG_PRICES.annual.label;
+      var to = sigPeriodChosen();
+      $('sig-period-monthly').classList.toggle('selected', to === 'monthly');
+      $('sig-period-annual').classList.toggle('selected', to === 'annual');
+      var each = to === 'annual' ? ' plus tax once a year.' : ' plus tax each month.';
+      if (free) {
+        text = 'Nothing is charged today. ' + sigKit().freeMonth + ' Your first charge, on ' + end + ', is for Signature: ' +
+          SIG_PRICES[to].label + each;
+        go = 'Move up to Signature';
+      } else {
+        var left = periodLeft(from);
+        if (to === from) {
+          var diff = left === null ? null : Math.round((CENTS.signature[to] - CENTS.pro[from]) * left);
+          text = (diff === null ? 'You’re charged today' : 'You’re charged about ' + money(diff) + ' plus tax today') +
+            ' for Signature for the rest of this billing period, less what’s left of your Pro plan. Then ' +
+            SIG_PRICES[to].label + each.replace('.', '') + ', from ' + end + '.';
+        } else {
+          var unused = left === null ? null : Math.round(CENTS.pro[from] * left);
+          text = (unused === null ? 'You’re charged today' : 'You’re charged about ' + money(CENTS.signature.annual - unused) + ' plus tax today') +
+            ' for one year of Signature, less the unused part of this month. Your next bill is one year from today.';
+        }
+        fine = 'Signature starts only once this charge goes through. Sales tax is added where it applies, based on the address we have for your business, and shown separately on your receipt.';
+        go = 'Move up and pay today';
+      }
+      $('sig-confirm-consent').hidden = false;
+    } else {
+      $('sig-confirm-title').textContent = 'Move back to Pro';
+      $('sig-period-box').hidden = true;
+      var proEach = from === 'annual' ? ' plus tax once a year.' : ' plus tax each month.';
+      text = free
+        ? 'Nothing is charged today. Your first charge, on ' + end + ', is for Pro: ' + PRICES[from].label + proEach +
+          ' Your free month keeps every Signature feature until it ends.'
+        : 'Your plan moves to Pro now. Nothing is charged today: the unused part of Signature comes off your next bill, on ' + end +
+          '. Then ' + PRICES[from].label + proEach + ' Arrival check-in and the other Signature features stop now.';
+      $('sig-confirm-consent').hidden = true;
+      go = 'Move back to Pro';
+    }
+    $('sig-confirm-text').textContent = text;
+    $('sig-confirm-fine').textContent = fine;
+    $('sig-confirm-fine').hidden = !fine;
+    $('sig-confirm-go').textContent = go;
+  }
+
+  function openConfirm(move) {
+    sigMove = move;
+    var from = plan.plan === 'annual' ? 'annual' : 'monthly';
+    var input = document.querySelector('input[name="sig-period"][value="' + from + '"]');
+    if (input) input.checked = true;
+    notice('account-notice', 'info', '');
+    hide('sig-block');
+    hide('manage');
+    hide('manage-fine');
+    renderConfirm();
+    show('sig-confirm');
+    try { $('sig-confirm-title').focus(); } catch (e) { /* ignore */ }
+  }
+
+  function closeConfirm() {
+    if (shownUser) renderPlan(shownUser);
+    try { $('account-title').focus(); } catch (e) { /* ignore */ }
+  }
+
+  // After a move: the webhook saves the new tier a few seconds later.
+  function waitForTier(tier, triesLeft) {
+    return Promise.all([loadPlan(), loadSig()]).then(function () {
+      if ((sig && sig.tier === tier) || triesLeft <= 0) return;
+      return new Promise(function (r) { setTimeout(r, 2000); }).then(function () {
+        return waitForTier(tier, triesLeft - 1);
+      });
+    });
+  }
+
+  // The server's answer body (a refusal carries { error, code, ... }).
+  function readAnswer(ctx) {
+    if (!ctx || typeof ctx.json !== 'function') return Promise.resolve(null);
+    return ctx.json().catch(function () { return null; });
+  }
+
+  // Every refusal change_tier (and a Signature checkout) can answer, in
+  // plain words with the next step. The plan is read again first, so the
+  // page shows what is true now.
+  function sigRefusal(status, answer) {
+    var code = answer && typeof answer.code === 'string' ? answer.code : '';
+    var text = answer && typeof answer.error === 'string' ? answer.error : '';
+    if (status === 503) {
+      notice('account-notice', 'error', 'Paying on our website opens soon. Please check back shortly, or write to support@booknstyle.com and we will help.');
+      return;
+    }
+    var message;
+    if (status === 402 && code === 'upgrade_not_paid') {
+      // Nothing changed; Stripe's card page fixes the card, then try again.
+      payFixUrl = answer && typeof answer.url === 'string' && STRIPE_URL.test(answer.url) ? answer.url : null;
+      message = (text || 'Your card couldn’t be charged for Signature, so nothing changed.') +
+        (payFixUrl ? ' Press Update card below.' : ' Update your card under Manage billing.');
+    } else if (status === 403) {
+      // SIGNATURE_CLOSED: the switch closed for this pro since the page loaded.
+      message = (text || 'Signature isn’t open for your account yet.') + ' Your plan stays as it is.';
+    } else if (code === 'referral_month' || code === 'use_change_tier' || code === 'apple_plan' ||
+               code === 'google_plan' || code === 'discount_on_plan' || code === 'pro_period_change') {
+      message = text || 'Nothing changed. Please check your plan and try again.';
+    } else if (status === 404 || status === 409) {
+      message = (text || 'Nothing changed.') + ' Your plan is shown below as it is now.';
+    } else {
+      message = 'We couldn’t change your plan, and nothing changed. Try again in a minute.';
+    }
+    if (shownUser) showAccount(shownUser, message, 'error');
+  }
+
+  function changeTier(tier, period) {
+    var button = $('sig-confirm-go');
+    var free = inFreePeriod();
+    var end = longDate(plan && plan.current_period_end) || 'the date shown';
+    notice('account-notice', 'info', '');
+    payFixUrl = null;
+    busy(button, true, tier === 'signature' ? 'Moving up…' : 'Moving to Pro…');
+    client.functions.invoke(FUNCTION, { body: { action: 'change_tier', tier: tier, plan: period, return_to: 'web' } }).then(function (res) {
+      if (res.error) {
+        busy(button, false);
+        var ctx = res.error.context;
+        var status = ctx && typeof ctx.status === 'number' ? ctx.status : 0;
+        if (status === 401) { client.auth.signOut(); return; }
+        return readAnswer(ctx).then(function (answer) { sigRefusal(status, answer); });
+      }
+      var a = res.data || {};
+      if (!a.ok) {
+        busy(button, false);
+        notice('account-notice', 'error', 'We couldn’t change your plan, and nothing changed. Try again in a minute.');
+        return;
+      }
+      view('loading');
+      return waitForTier(tier, 6).then(function () {
+        var seen = !!(sig && sig.tier === tier);
+        var done = tier === 'signature'
+          ? (a.in_free_period ? 'Done. You’re on Signature. Your first charge, on ' + end + ', is for Signature.'
+                              : 'Done. You’re on Signature now. Your receipt is under Manage billing.')
+          : (a.in_free_period ? 'Done. You’re back on Pro. Your first charge, on ' + end + ', is for Pro.'
+                              : 'Done. You’re back on Pro. The unused part of Signature comes off your next bill.');
+        busy(button, false);
+        showAccount(shownUser, done + (seen ? '' : ' It can take a minute to show here.'), 'ok');
+      });
+    }).catch(function () {
+      busy(button, false);
+      if ($('view-account').hidden && shownUser) { showAccount(shownUser, 'We couldn’t reach BookNStyle. Check your connection, then check your plan below.', 'error'); return; }
+      notice('account-notice', 'error', 'We couldn’t reach BookNStyle. Check your connection and try again.');
+    });
   }
 
   function loadPlan() {
@@ -513,20 +869,24 @@
 
   // `message` (optional): a note to show above the plan, e.g. why the page
   // was drawn again.
-  function showAccount(user, message) {
+  // `kind` (optional): the note's look, 'info' unless said.
+  function showAccount(user, message, kind) {
     shownFor = user.id;
+    shownUser = user;
     view('loading');
     var paid = checkout === 'success' || paidReturn;
     paidReturn = false;
-    var loading = (paid ? waitForActive(user, 6) : loadPlan()).then(function () { return loadListing(user); });
+    var loading = (paid ? waitForActive(user, 6) : loadPlan()).then(function () {
+      return Promise.all([loadListing(user), loadSig()]);
+    });
     loading.then(function () {
       renderPlan(user);
       showOpenApp(paid);
       if (message) {
-        notice('account-notice', 'info', message);
+        notice('account-notice', kind || 'info', message);
       } else if (checkout === 'success') {
         notice('account-notice', 'ok', planBought(plan)
-          ? 'Thanks! Your Pro plan is active. Open the BookNStyle app to keep going. It can take a few seconds to show in the app.'
+          ? 'Thanks! Your ' + (onWebSignature() ? 'Signature' : 'Pro') + ' plan is active. Open the BookNStyle app to keep going. It can take a few seconds to show in the app.'
           : 'Thanks! Your payment went through. Your plan will show here in a minute. Reload to check. It can take a few seconds to show in the app.');
       } else if (checkout === 'cancel') {
         notice('account-notice', 'info', 'No changes made. You weren’t charged.');
@@ -556,6 +916,11 @@
         // The function's HTTP status (the error carries the response).
         var ctx = res.error.context;
         var status = ctx && typeof ctx.status === 'number' ? ctx.status : 0;
+        // A Signature checkout: the server's refusal (use_change_tier,
+        // apple_plan, google_plan, SIGNATURE_CLOSED, ...) in its own words.
+        if (body.tier === 'signature' && (status === 403 || status === 409)) {
+          return readAnswer(ctx).then(function (answer) { sigRefusal(status, answer); });
+        }
         if (status === 409) {
           // Already subscribed (another tab, the app, or turned on by
           // BookNStyle). Show the plan again, and always say why, so the pro
@@ -593,8 +958,29 @@
   $('plan-choose').addEventListener('change', renderChoose);
   $('plan-choose').addEventListener('submit', function (ev) {
     ev.preventDefault();
-    goToStripe({ plan: selectedPlan(), return_to: 'web' }, $('start'), 'Opening secure checkout…');
+    var body = { plan: selectedPlan(), return_to: 'web' };
+    if (selectedTier() === 'signature') body.tier = 'signature';
+    goToStripe(body, $('start'), 'Opening secure checkout…');
   });
+  if (sigPage()) {
+    $('sig-up-open').addEventListener('click', function () { openConfirm('up'); });
+    $('sig-down-open').addEventListener('click', function () { openConfirm('down'); });
+    $('sig-confirm-back').addEventListener('click', closeConfirm);
+    $('sig-confirm').addEventListener('change', renderConfirm);
+    $('sig-confirm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!sigMove || !plan) return;
+      var from = plan.plan === 'annual' ? 'annual' : 'monthly';
+      if (sigMove === 'up') changeTier('signature', from === 'monthly' ? sigPeriodChosen() : 'annual');
+      else changeTier('pro', from);
+    });
+    $('sig-pay-fix').addEventListener('click', function () {
+      if (payFixUrl && STRIPE_URL.test(payFixUrl)) {
+        busy($('sig-pay-fix'), true, 'Opening…');
+        location.assign(payFixUrl);
+      }
+    });
+  }
   $('manage').addEventListener('click', function () {
     goToStripe({ action: 'portal', return_to: 'web' }, $('manage'), 'Opening…');
   });

@@ -167,10 +167,27 @@
   .plan.selected .tier-price small { color: var(--text-2); }
   .actions { display: grid; gap: 10px; margin-top: 18px; }
   .pending { margin-top: 14px; }
+
+  /* Shop Signature (only when the server says it is open for this owner, or
+     the plan already has it; otherwise none of this shows). */
+  .sig-add .tick {
+    flex: none; width: 22px; height: 22px; border-radius: 7px; box-shadow: inset 0 0 0 1.5px rgba(245, 244, 238, .35);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .sig-add .tick::after { content: ""; width: 10px; height: 5px; border-left: 2px solid var(--ink-text); border-bottom: 2px solid var(--ink-text); transform: rotate(-45deg) translate(1px, -1px); opacity: 0; }
+  .sig-add.selected .tick { background: var(--grad-gold); box-shadow: none; }
+  .sig-add.selected .tick::after { opacity: 1; }
+  .sig-add .plan-name { display: inline-flex; align-items: center; gap: 10px; }
+  .sig-add-price { font-size: 14px; font-weight: 600; color: var(--text-2); }
+  .sig-honest { font-size: 13px; color: var(--text-3); margin-top: 10px; }
+  #sig-option .benefits { margin-top: 12px; padding-top: 12px; }
+  .consent { font-size: 13px; color: var(--text-2); text-align: center; }
+  .consent a { color: var(--champ-l); text-underline-offset: 3px; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js"
         integrity="sha384-wUhGjm8yom7j8IkWM5ZzIdOO/62dez3WNulthrcTYBqGaTi9lWhKKCnVtcxT2CEI"
         crossorigin="anonymous" defer></script>
+<script src="/assets/signature.js" defer></script>
 <script src="/shop-plan/app.js" defer></script>
 </head>
 <body>
@@ -298,6 +315,18 @@
               <legend>Choose a Shop plan</legend>
               <div class="tiers" id="tiers"></div>
             </fieldset>
+            <!-- Shop Signature: only when the server says it is open for this
+                 owner, or the plan already has it (so it can be kept or dropped). -->
+            <fieldset id="sig-option" hidden>
+              <legend>Shop Signature</legend>
+              <label class="plan sig-add" id="sig-add-card">
+                <input type="checkbox" id="sig-add">
+                <span class="plan-top"><span class="plan-name"><span class="tick" aria-hidden="true"></span>Add Shop Signature</span><span class="sig-add-price" id="sig-add-price"></span></span>
+                <span class="plan-note" style="display:block" id="sig-add-pitch"></span>
+              </label>
+              <p class="sig-honest" id="sig-honest"></p>
+              <ul class="benefits" id="sig-list" aria-label="What Shop Signature includes"></ul>
+            </fieldset>
             <!-- A yearly plan: the renewal words (Shop Terms item 16), and for a
                  Wisconsin shop the owner's initials beside them (Wis. Stat. 134.49). -->
             <p class="fine" id="choose-renewal" hidden></p>
@@ -305,6 +334,7 @@
               <label for="renewal-initials">Your initials, to confirm you read this</label>
               <input id="renewal-initials" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8">
             </div>
+            <p class="consent" id="sig-consent" hidden>By adding Shop Signature, you agree to the <a href="https://legal.booknstyle.com/terms/" target="_blank" rel="noopener">BookNStyle Terms of Service</a>, including the Shop Terms and the Pro Terms section “Signature plan”, and how your plan renews and is cancelled.</p>
             <button class="btn btn--gold btn--block" type="submit" id="start"></button>
             <p class="fine" id="choose-fine"></p>
             <p class="center" id="choose-back-row" hidden><button class="link" type="button" id="choose-back">Back to my plan</button></p>

@@ -57,3 +57,26 @@ or by typing the address. The `/pro/` path is not in the app-link files
 4. **Rate Limits → emails sent per hour**: check it's high enough for launch
    (each code is one email).
 5. Nothing to change for passwords, Apple, Google or Facebook.
+
+## Signature (migration 310, not released)
+
+Only when `get_signature_access` (310) says `open` for the signed-in pro; a
+closed switch, an error or a server from before 310 leaves the page as it was.
+`/assets/signature.js` is the one list of what Signature includes (shared with
+`/shop-plan/`); only features live at launch go in it.
+
+- No plan, or the free days: a Pro or Signature choice; Signature sends
+  `tier: 'signature'` with the consent line beside the button.
+  `?tier=signature` (the iPhone app's link for a website Pro plan) opens on it.
+- A website Pro plan: "Move up to Signature", then a confirm step that says
+  what is charged today (an estimate of Stripe's proration, "about", plus tax;
+  nothing inside the plan's first free period), then `action: 'change_tier'`.
+  A referral month shows its end date instead of the button.
+- A website Signature plan: "Move back to Pro" (always, even with the switch
+  closed, as the server allows).
+- Every refusal shows the server's own words with a next step (402
+  `upgrade_not_paid` adds an Update card button to its Stripe URL).
+- `/shop-plan/`: a Shop Signature box; every checkout and change sends
+  `signature` true or false when the page knows the plan's own flag
+  (`get_signature_access.shop.plan_signature`), and leaves it out otherwise
+  (the server then keeps what the plan has).

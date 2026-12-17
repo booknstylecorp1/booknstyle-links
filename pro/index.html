@@ -177,10 +177,30 @@
 
   /* Back from Stripe, from the iPhone app */
   #view-return .btn { margin-top: 26px; }
+
+  /* Signature (only when the server says it is open for this pro; otherwise
+     none of this shows and the page is as it was). */
+  .tier-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tier-card { padding: 14px 14px 12px; }
+  .tier-card .plan-note { margin-top: 4px; }
+  @media (max-width: 360px) { .tier-cards { grid-template-columns: 1fr; } }
+  .sig-card { border: 1px solid rgba(223, 185, 144, .32); border-radius: 20px; padding: 18px; background: rgba(200, 149, 106, .06); margin-top: 18px; }
+  .sig-card h2 { font-family: var(--serif); font-weight: 400; font-size: 24px; line-height: 1.2; margin: 0 0 8px; }
+  .sig-card .benefits { margin-top: 14px; padding-top: 12px; }
+  .sig-honest { font-size: 13px; color: var(--text-3); margin-top: 6px; }
+  .consent { font-size: 13px; color: var(--text-2); text-align: center; }
+  .consent a { color: var(--champ-l); text-underline-offset: 3px; }
+  #sig-confirm { margin-top: 18px; }
+  #sig-confirm h2 { font-family: var(--serif); font-weight: 400; font-size: 24px; line-height: 1.2; margin: 0; }
+  .sig-periods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sig-periods .plan { padding: 12px 12px 10px; }
+  .sig-periods .price { font-size: 28px; margin-top: 4px; }
+  @media (max-width: 360px) { .sig-periods { grid-template-columns: 1fr; } }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js"
         integrity="sha384-wUhGjm8yom7j8IkWM5ZzIdOO/62dez3WNulthrcTYBqGaTi9lWhKKCnVtcxT2CEI"
         crossorigin="anonymous" defer></script>
+<script src="/assets/signature.js" defer></script>
 <script src="/pro/app.js" defer></script>
 </head>
 <body>
@@ -290,6 +310,48 @@
               <div id="active-date-row"><dt id="active-date-label"></dt><dd id="active-date"></dd></div>
             </dl>
             <p class="hint" style="margin-top:12px" id="active-text"></p>
+
+            <!-- Signature: move up from a website Pro plan, or back to Pro.
+                 Shown only when the server's get_signature_access says so. -->
+            <div id="sig-block" hidden>
+              <div class="sig-card" id="sig-up" hidden>
+                <h2 id="sig-up-title">Move up to Signature</h2>
+                <p class="hint" id="sig-up-pitch"></p>
+                <p class="sig-honest" id="sig-up-honest"></p>
+                <ul class="benefits" id="sig-up-list" aria-label="What Signature includes"></ul>
+                <p class="hint" id="sig-up-line" style="margin-top:12px" hidden></p>
+                <button class="btn btn--gold btn--block" type="button" id="sig-up-open" style="margin-top:14px">Move up to Signature</button>
+              </div>
+              <button class="btn btn--ghost btn--block" type="button" id="sig-down-open" style="margin-top:18px" hidden>Move back to Pro</button>
+              <p class="hint" id="sig-note" style="margin-top:12px" hidden></p>
+            </div>
+
+            <!-- Before a move: what is charged today, then Confirm. -->
+            <form id="sig-confirm" class="stack" novalidate hidden>
+              <h2 id="sig-confirm-title" tabindex="-1"></h2>
+              <fieldset id="sig-period-box" hidden>
+                <legend>How often to pay for Signature</legend>
+                <div class="sig-periods">
+                  <label class="plan" id="sig-period-monthly">
+                    <input type="radio" name="sig-period" value="monthly">
+                    <span class="plan-name">Monthly</span>
+                    <span class="price" style="display:block"><span id="sig-monthly-price"></span><small> /month + tax</small></span>
+                  </label>
+                  <label class="plan" id="sig-period-annual">
+                    <input type="radio" name="sig-period" value="annual">
+                    <span class="plan-name">Annual</span>
+                    <span class="price" style="display:block"><span id="sig-annual-price"></span><small> /year + tax</small></span>
+                  </label>
+                </div>
+              </fieldset>
+              <p id="sig-confirm-text"></p>
+              <p class="fine" id="sig-confirm-fine"></p>
+              <p class="consent" id="sig-confirm-consent" hidden>By moving up, you agree to the <a href="https://legal.booknstyle.com/terms/" target="_blank" rel="noopener">BookNStyle Terms of Service</a>, including the Pro Terms section “Signature plan”, and how your plan renews and is cancelled.</p>
+              <button class="btn btn--gold btn--block" type="submit" id="sig-confirm-go"></button>
+              <p class="center"><button class="link" type="button" id="sig-confirm-back">Not now</button></p>
+            </form>
+            <button class="btn btn--gold btn--block" type="button" id="sig-pay-fix" style="margin-top:14px" hidden>Update card</button>
+
             <button class="btn btn--gold btn--block" type="button" id="manage" style="margin-top:18px">Manage billing</button>
             <p class="fine" style="margin-top:10px" id="manage-fine">Update your card, see invoices, or cancel on Stripe's secure page.</p>
           </div>
@@ -305,33 +367,55 @@
           <form id="plan-choose" class="stack" novalidate hidden>
             <p id="free-until" class="free-until" hidden></p>
             <p id="choose-pitch">Zero commission on your services. Your own booking link, payouts to your bank and your rules, in one plan.</p>
+            <!-- Pro or Signature: only when the server says Signature is open for this pro. -->
+            <fieldset id="tier-choose" hidden>
+              <legend>Pro or Signature</legend>
+              <div class="tier-cards">
+                <label class="plan tier-card" id="tier-pro">
+                  <input type="radio" name="tier" value="pro" checked>
+                  <span class="plan-name" style="display:block">Pro</span>
+                  <span class="plan-note" style="display:block">Everything you need to take bookings</span>
+                </label>
+                <label class="plan tier-card" id="tier-signature">
+                  <input type="radio" name="tier" value="signature">
+                  <span class="plan-name" style="display:block">Signature</span>
+                  <span class="plan-note" style="display:block">Pro, plus a check-in record for every visit</span>
+                </label>
+              </div>
+            </fieldset>
             <fieldset>
-              <legend>Choose a plan</legend>
+              <legend id="plan-legend">Choose a plan</legend>
               <div class="plans">
                 <label class="plan" id="plan-annual">
                   <input type="radio" name="plan" value="annual" checked>
                   <span class="plan-top"><span class="plan-name">Annual</span><span class="pill">Most popular · Best value</span></span>
-                  <span class="price" style="display:block">$216<small> /year + tax</small></span>
-                  <span class="plan-note" style="display:block">Save 10% · $24/yr. $18/mo billed once a year, vs $20/mo monthly, before tax.</span>
+                  <span class="price" style="display:block" id="price-annual">$216<small> /year + tax</small></span>
+                  <span class="plan-note" style="display:block" id="note-annual">Save 10% · $24/yr. $18/mo billed once a year, vs $20/mo monthly, before tax.</span>
                 </label>
                 <label class="plan" id="plan-monthly">
                   <input type="radio" name="plan" value="monthly">
                   <span class="plan-top"><span class="plan-name">Monthly</span></span>
-                  <span class="price" style="display:block">$20<small> /month + tax</small></span>
+                  <span class="price" style="display:block" id="price-monthly">$20<small> /month + tax</small></span>
                   <span class="plan-note" style="display:block">Billed every month on the same date. Cancel anytime.</span>
                 </label>
               </div>
             </fieldset>
+            <p class="consent" id="choose-consent" hidden>By continuing, you agree to the <a href="https://legal.booknstyle.com/terms/" target="_blank" rel="noopener">BookNStyle Terms of Service</a>, including the Pro Terms section “Signature plan”, and how your plan renews and is cancelled.</p>
             <button class="btn btn--gold btn--block" type="submit" id="start"></button>
             <p class="fine" id="choose-fine"></p>
             <p class="fine trust" id="choose-trust">Sold by BookNStyle LLC · Secure checkout by Stripe · Cancel anytime</p>
-            <ul class="benefits" aria-label="What's included">
+            <ul class="benefits" id="pro-benefits" aria-label="What's included">
               <li>Unlimited services and bookings</li>
               <li>Payouts to your bank through Stripe</li>
               <li>Card, cash, or deposit-mode bookings</li>
               <li>Reminders, messaging and reviews</li>
               <li>Zero commission, only standard card processing</li>
             </ul>
+            <div id="sig-benefits-box" hidden>
+              <p class="hint" id="sig-choose-pitch"></p>
+              <p class="sig-honest" id="sig-choose-honest"></p>
+              <ul class="benefits" id="sig-benefits" aria-label="What Signature includes"></ul>
+            </div>
           </form>
 
           <div class="who">

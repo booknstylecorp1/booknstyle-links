@@ -32,14 +32,17 @@
   // The approved web prices in cents (owner, Nov 14 2026; Shops plan L.7).
   // Must equal SHOP_PLAN_PRICE_CENTS in supabase/functions/_shared/shopBilling.ts
   // (scripts/tests/shop-billing.test.ts checks). Tax is added on top.
+  // Shop Signature (migration 310; owner Dec 4 2026): the plan plus $3 a seat
+  // a month, $10 minimum, annual 10.8 times monthly to the dollar. Must equal
+  // SHOP_SIGNATURE_PRICE_CENTS in _shared/shopBilling.ts.
   var TIERS = [
-    { tier: 'shop_2', seats: 2, monthly: 3900, annual: 42100 },
-    { tier: 'shop_3', seats: 3, monthly: 5500, annual: 59400 },
-    { tier: 'shop_4', seats: 4, monthly: 7200, annual: 77800 },
-    { tier: 'shop_5', seats: 5, monthly: 8500, annual: 91800 },
-    { tier: 'shop_6', seats: 6, monthly: 9500, annual: 102600 },
-    { tier: 'shop_8', seats: 8, monthly: 12000, annual: 129600 },
-    { tier: 'shop_10', seats: 10, monthly: 14500, annual: 156600 }
+    { tier: 'shop_2', seats: 2, monthly: 3900, annual: 42100, sigMonthly: 4900, sigAnnual: 52900 },
+    { tier: 'shop_3', seats: 3, monthly: 5500, annual: 59400, sigMonthly: 6500, sigAnnual: 70200 },
+    { tier: 'shop_4', seats: 4, monthly: 7200, annual: 77800, sigMonthly: 8400, sigAnnual: 90700 },
+    { tier: 'shop_5', seats: 5, monthly: 8500, annual: 91800, sigMonthly: 10000, sigAnnual: 108000 },
+    { tier: 'shop_6', seats: 6, monthly: 9500, annual: 102600, sigMonthly: 11300, sigAnnual: 122000 },
+    { tier: 'shop_8', seats: 8, monthly: 12000, annual: 129600, sigMonthly: 14400, sigAnnual: 155500 },
+    { tier: 'shop_10', seats: 10, monthly: 14500, annual: 156600, sigMonthly: 17500, sigAnnual: 189000 }
   ];
   function tierOf(name) {
     for (var i = 0; i < TIERS.length; i++) if (TIERS[i].tier === name) return TIERS[i];
@@ -47,17 +50,25 @@
   }
   function dollars(cents) { return '$' + Math.round(cents / 100).toLocaleString('en-US'); }
   function perPro(cents, seats) { return '$' + (cents / 100 / seats).toFixed(2); }
-  function priceLine(t, period) {
-    return period === 'annual' ? dollars(t.annual) + '/year + tax' : dollars(t.monthly) + '/month + tax';
+  // The price of a size, with Shop Signature when `withSig` is true.
+  function cents(t, period, withSig) {
+    return period === 'annual' ? (withSig ? t.sigAnnual : t.annual) : (withSig ? t.sigMonthly : t.monthly);
   }
-  function planLabel(t, period) {
-    return 'Shop ' + t.seats + ' · ' + (period === 'annual' ? 'Annual' : 'Monthly') + ' · ' + priceLine(t, period);
+  function priceLine(t, period, withSig) {
+    return dollars(cents(t, period, withSig)) + (period === 'annual' ? '/year + tax' : '/month + tax');
+  }
+  function planLabel(t, period, withSig) {
+    return 'Shop ' + t.seats + (withSig ? ' Signature' : '') + ' · ' + (period === 'annual' ? 'Annual' : 'Monthly') + ' · ' + priceLine(t, period, withSig);
   }
   // When a change takes effect: the server's rule (_shared/shopBilling.ts
   // changeTiming), shown here so the owner knows before pressing. The server
-  // decides; this only words it.
+  // decides; this only words it. Shop Signature on the same size and period:
+  // adding it is now, dropping it waits for the end of the period.
   function timing(from, to) {
-    if (from.tier === to.tier && from.plan === to.plan) return 'same';
+    if (from.tier === to.tier && from.plan === to.plan) {
+      if (!!from.signature === !!to.signature) return 'same';
+      return to.signature ? 'now' : 'at_period_end';
+    }
     // Annual to a bigger monthly plan: at once, the unused part of the year
     // credited (owner, Nov 28 2026). Annual to monthly otherwise waits.
     if (from.plan === 'annual' && to.plan === 'monthly') return tierOf(to.tier).seats > tierOf(from.tier).seats ? 'now' : 'at_period_end';
@@ -224,6 +235,60 @@
   var shownFor = null;
   var mode = 'start';       // 'start' (no plan) or 'change'
 
+  // ---------------------------------------------------------------------
+  // Shop Signature. `sig` is get_signature_access (migration 310) for the
+  // owner, or null (an error, or a server from before 310). The server
+  // decides; the page never guesses: with Signature closed for this owner
+  // and no Shop Signature on the plan, nothing new shows.
+  // ---------------------------------------------------------------------
+  var sig = null;
+  function sigKit() {
+    var k = window.BNS_SIGNATURE;
+    return k && Array.isArray(k.features) ? k : null;
+  }
+  function sigPage() { return !!($('sig-option') && $('sig-add') && $('sig-consent') && sigKit()); }
+  // The server's reading of this owner's shop (its id must be this shop's).
+  function shopSig() {
+    var s = sig && sig.shop;
+    return s && data && data.shop && s.shop_id === data.shop.id ? s : null;
+  }
+  function sigOpen() { return !!(sig && sig.open === true && sigPage() && shopSig()); }
+  // Whether the plan has Shop Signature now: true, false, or null when the
+  // page can't know (then every call leaves `signature` out, and the server
+  // keeps what the plan has). plan_signature is the plan's own flag, read
+  // even with the switch closed; `signature` (live Shop Signature) is only
+  // used while the switch is open, when the two agree.
+  function planSignature() {
+    var s = shopSig();
+    if (!s) return null;
+    if (typeof s.plan_signature === 'boolean') return s.plan_signature;
+    return sig.open === true ? s.signature === true : null;
+  }
+  // The Shop Signature box shows when it is open, or the plan has it (so a
+  // change can keep or drop it).
+  function sigShown() {
+    return sigPage() && (sigOpen() || (mode === 'change' && planSignature() === true));
+  }
+  function wantSig() {
+    if (sigShown()) return !!$('sig-add').checked;
+    return mode === 'change' && planSignature() === true;
+  }
+  // `signature` for the call: explicit true or false whenever the page knows
+  // the plan's own Shop Signature (or no plan yet); left out otherwise.
+  function sigField() {
+    if (!sig || !shopSig()) return {};
+    if (mode === 'change' && planSignature() === null) return {};
+    return { signature: wantSig() };
+  }
+  function loadSig() {
+    if (!sigPage()) { sig = null; return Promise.resolve(null); }
+    return client.rpc('get_signature_access').then(function (res) {
+      var d = res && !res.error ? res.data : null;
+      sig = d && typeof d === 'object' && !Array.isArray(d) && typeof d.open === 'boolean' ? d : null;
+      return sig;
+    }, function () { sig = null; return null; });
+  }
+
   function heldAnnual(tier) {
     // The server's list (get_my_shop_plan). When it can't be read, the three
     // stay held, as on the server (fail closed); the owner's step empties the
@@ -242,7 +307,7 @@
   function seatsInUse() { return data && typeof data.seats_in_use === 'number' ? data.seats_in_use : 0; }
   function currentChoice() {
     var p = data && data.plan;
-    return p && tierOf(p.tier) ? { tier: p.tier, plan: p.plan === 'annual' ? 'annual' : 'monthly' } : null;
+    return p && tierOf(p.tier) ? { tier: p.tier, plan: p.plan === 'annual' ? 'annual' : 'monthly', signature: planSignature() === true } : null;
   }
 
   // Why a tier can't be chosen right now, or ''.
@@ -250,7 +315,7 @@
     if (period === 'annual' && heldAnnual(t.tier)) return 'Monthly only for now';
     if (mode === 'change') {
       var from = currentChoice();
-      if (from && timing(from, { tier: t.tier, plan: period }) === 'at_period_end' && t.seats < seatsInUse()) {
+      if (from && timing(from, { tier: t.tier, plan: period, signature: wantSig() }) === 'at_period_end' && t.seats < seatsInUse()) {
         return 'Fewer seats than your team uses';
       }
     }
@@ -292,7 +357,7 @@
       name.textContent = 'Shop ' + t.seats;
       top.appendChild(name);
       var current = currentChoice();
-      if (mode === 'change' && current && current.tier === t.tier && current.plan === period) {
+      if (mode === 'change' && current && current.tier === t.tier && current.plan === period && current.signature === wantSig()) {
         var pill = document.createElement('span');
         pill.className = 'pill';
         pill.textContent = 'Your plan';
@@ -300,7 +365,7 @@
       }
       var price = document.createElement('span');
       price.className = 'tier-price';
-      price.textContent = period === 'annual' ? dollars(t.annual) : dollars(t.monthly);
+      price.textContent = dollars(cents(t, period, wantSig()));
       var per = document.createElement('small');
       per.textContent = period === 'annual' ? ' /year + tax' : ' /month + tax';
       price.appendChild(per);
@@ -308,7 +373,7 @@
       note.className = 'plan-note';
       note.style.display = 'block';
       note.textContent = block || ('Up to ' + t.seats + ' team pros · ' +
-        perPro(period === 'annual' ? t.annual / 12 : t.monthly, t.seats) + ' a pro each month when full');
+        perPro(period === 'annual' ? cents(t, period, wantSig()) / 12 : cents(t, period, wantSig()), t.seats) + ' a pro each month when full');
       label.appendChild(input);
       label.appendChild(top);
       label.appendChild(price);
@@ -329,6 +394,31 @@
     renderChoose();
   }
 
+  // The Shop Signature box: the add-on's price for the chosen size, what it
+  // includes, and the consent line when it is being added.
+  function renderSig(t, period) {
+    if (!sigPage()) return;
+    var shown = sigShown();
+    $('sig-option').hidden = !shown;
+    var adding = shown && wantSig() && !(mode === 'change' && planSignature() === true);
+    $('sig-consent').hidden = !adding;
+    if (!shown) return;
+    var kit = sigKit();
+    $('sig-add-card').classList.toggle('selected', wantSig());
+    $('sig-add-price').textContent = t
+      ? '+' + dollars(cents(t, period, true) - cents(t, period, false)) + (period === 'annual' ? '/year' : '/month')
+      : '';
+    $('sig-add-pitch').textContent = kit.shopPitch + (t ? ' For Shop ' + t.seats + ', the plan plus $3 a seat a month, $10 at least.' : '');
+    $('sig-honest').textContent = kit.honest;
+    if (!$('sig-list').firstChild) {
+      ['Everything in your Shop plan'].concat(kit.features).forEach(function (line) {
+        var li = document.createElement('li');
+        li.textContent = line;
+        $('sig-list').appendChild(li);
+      });
+    }
+  }
+
   function renderChoose() {
     var period = selectedPeriod();
     $('period-monthly').classList.toggle('selected', period === 'monthly');
@@ -336,6 +426,8 @@
     var inputs = document.querySelectorAll('input[name="tier"]');
     for (var i = 0; i < inputs.length; i++) inputs[i].parentNode.classList.toggle('selected', inputs[i].checked);
     var t = tierOf(selectedTier());
+    var withSig = wantSig();
+    renderSig(t, period);
     var team = seatsInUse();
     if (team > 0) {
       $('choose-team').textContent = team === 1
@@ -355,26 +447,31 @@
     }
     start.disabled = false;
     var then = period === 'annual'
-      ? ' Then ' + dollars(t.annual) + ' plus tax once a year, on that same date each year.'
-      : ' Then ' + dollars(t.monthly) + ' plus tax each month on that same date.';
+      ? ' Then ' + dollars(cents(t, period, withSig)) + ' plus tax once a year, on that same date each year.'
+      : ' Then ' + dollars(cents(t, period, withSig)) + ' plus tax each month on that same date.';
     var tax = ' Sales tax is added where it applies and we are registered to collect, based on your shop’s address, and shown separately on your receipt.';
     if (mode === 'start') {
       renderRenewal(t, period, 'now');
-      start.textContent = 'Continue to payment: ' + priceLine(t, period);
+      start.textContent = 'Continue to payment: ' + priceLine(t, period, withSig);
       $('choose-fine').textContent = 'You’re charged today.' + then + tax +
         ' If you cancel, you keep your plan until the end of your billing period.' +
         (t.seats < team ? ' Pros past your plan’s seats wait for a seat, and you choose who keeps one.' : '');
       return;
     }
     var from = currentChoice();
-    var when = from ? timing(from, { tier: t.tier, plan: period }) : 'now';
+    var when = from ? timing(from, { tier: t.tier, plan: period, signature: withSig }) : 'now';
+    // Only Shop Signature moves (the same size and period).
+    var sigOnly = !!from && from.tier === t.tier && from.plan === period && from.signature !== withSig;
     renderRenewal(t, period, when);
     if (when === 'same') {
       start.textContent = data.plan && data.plan.pending_tier ? 'Keep my current plan' : 'This is your plan';
       start.disabled = !(data.plan && data.plan.pending_tier);
       $('choose-fine').textContent = '';
+    } else if (when === 'now' && sigOnly) {
+      start.textContent = 'Add Shop Signature now';
+      $('choose-fine').textContent = 'You’re charged today for Shop Signature for the rest of this billing period, less what’s left of your current plan.' + then + tax;
     } else if (when === 'now') {
-      start.textContent = 'Change to Shop ' + t.seats + ' now';
+      start.textContent = 'Change to Shop ' + t.seats + (withSig && !(from && from.signature) ? ' with Shop Signature' : '') + ' now';
       // Monthly to annual: Stripe starts a new year today (the bill date moves).
       $('choose-fine').textContent = (from && from.plan === 'monthly' && period === 'annual'
         ? 'Your annual plan starts today. You’re charged today for one year of the new plan, less the unused part of this month. Your next bill is one year from today.'
@@ -383,8 +480,13 @@
         : 'You’re charged today for the rest of this billing period on the new plan, less what’s left of your current one.') + then + tax;
     } else {
       var on = longDate(data.plan && data.plan.current_period_end) || 'the end of your billing period';
-      start.textContent = 'Change to Shop ' + t.seats + ' on ' + on;
-      $('choose-fine').textContent = 'Your plan changes on ' + on + '. You keep your current plan and its seats until then.' + then + tax;
+      if (sigOnly) {
+        start.textContent = 'Remove Shop Signature on ' + on;
+        $('choose-fine').textContent = 'Shop Signature stays on until ' + on + '. After that, arrival check-in with a code stops for visits at your shop.' + then + tax;
+      } else {
+        start.textContent = 'Change to Shop ' + t.seats + ' on ' + on;
+        $('choose-fine').textContent = 'Your plan changes on ' + on + '. You keep your current plan and its seats until then.' + then + tax;
+      }
     }
   }
 
@@ -411,7 +513,7 @@
     if (when === 'at_period_end' && data && data.plan && data.plan.current_period_end) from = new Date(data.plan.current_period_end);
     var renews = new Date(from.getTime());
     renews.setFullYear(renews.getFullYear() + 1);
-    $('choose-renewal').textContent = yearlyLine(longDate(renews), dollars(t.annual));
+    $('choose-renewal').textContent = yearlyLine(longDate(renews), dollars(cents(t, 'annual', wantSig())));
     show('choose-renewal');
     if (wisconsin()) show('initials-row'); else hide('initials-row');
   }
@@ -437,7 +539,9 @@
         ? 'Your monthly plan starts today, and ' + dollarsCents(credit) + ' of credit from your annual plan is on your account for your next bills.'
         : 'Your monthly plan starts today, and the unused part of your annual plan came off today’s charge.');
     }
-    if (!more && !yearly && !monthly) parts.push('Your new plan is on.');
+    var sigOn = !!(to && to.signature && !(from && from.signature));
+    if (sigOn) parts.push('Shop Signature is on for your shop now.');
+    if (!more && !yearly && !monthly && !sigOn) parts.push('Your new plan is on.');
     // Nothing is charged when the credit covers today's bill: no receipt then.
     var charged = !answer || typeof answer.paid_today_cents !== 'number' || answer.paid_today_cents > 0;
     parts.push(charged ? 'We emailed you a receipt.' : 'We emailed you the details.');
@@ -504,7 +608,7 @@
       var t = tierOf(plan.tier);
       var period = plan.plan === 'annual' ? 'annual' : 'monthly';
       $('active-badge').textContent = plan.cancel_at_period_end ? 'Set to end' : 'Active';
-      $('active-plan').textContent = t ? planLabel(t, period) : 'Shop plan';
+      $('active-plan').textContent = t ? planLabel(t, period, planSignature() === true) : 'Shop plan';
       $('active-seats').textContent = seatsInUse() + ' of ' + (plan.seats || (t ? t.seats : 0)) + ' in use';
       var date = longDate(plan.current_period_end) || 'Not available';
       if (plan.cancel_at_period_end) {
@@ -521,8 +625,15 @@
       $('active-date').textContent = date;
       var pt = plan.pending_tier ? tierOf(plan.pending_tier) : null;
       if (pt && !plan.cancel_at_period_end) {
-        $('pending-text').textContent = 'Changes to ' + planLabel(pt, plan.pending_plan === 'annual' ? 'annual' : 'monthly') +
-          ' on ' + (longDate(plan.pending_change_at) || date) + '.';
+        // Shop Signature in the waiting plan (311's pending_signature, read
+        // through get_signature_access): null when unknown or not involved.
+        var ss = shopSig();
+        var pendingSig = ss && typeof ss.pending_signature === 'boolean' ? ss.pending_signature : null;
+        var pendingPeriod = plan.pending_plan === 'annual' ? 'annual' : 'monthly';
+        var pendingOn = longDate(plan.pending_change_at) || date;
+        $('pending-text').textContent = pendingSig === false && planSignature() === true && pt.tier === plan.tier && pendingPeriod === period
+          ? 'Shop Signature ends on ' + pendingOn + '. Your Shop plan stays as it is.'
+          : 'Changes to ' + planLabel(pt, pendingPeriod, pendingSig === true) + ' on ' + pendingOn + '.';
         show('pending');
       } else {
         hide('pending');
@@ -548,8 +659,8 @@
     return client.rpc('get_my_shop_plan').then(function (res) {
       if (res.error) throw res.error;
       data = res.data || null;
-      return data;
-    });
+      return loadSig();
+    }).then(function () { return data; });
   }
 
   // A paid plan is running (an invited shop's free plan, 129, is not one yet).
@@ -650,6 +761,8 @@
     r.addEventListener('change', buildTiers);
   });
   $('tiers').addEventListener('change', renderChoose);
+  // Shop Signature on or off: the cards' prices change with it.
+  if (sigPage()) $('sig-add').addEventListener('change', function () { buildTiers(selectedTier()); });
   $('plan-choose').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var tier = selectedTier();
@@ -667,17 +780,26 @@
     }
     var extra = initials ? { renewal_initials: initials } : {};
     if (mode === 'start') {
-      call(Object.assign({ action: 'checkout', tier: tier, plan: period }, extra), $('start'), 'Opening secure checkout…');
+      call(Object.assign({ action: 'checkout', tier: tier, plan: period }, sigField(), extra), $('start'), 'Opening secure checkout…');
       return;
     }
-    call(Object.assign({ action: 'change', tier: tier, plan: period }, extra), $('start'), 'Changing your plan…', function (answer) {
+    // Only Shop Signature moves: the server sends no plan-changed email then.
+    var from = currentChoice();
+    var sigOnly = !!from && from.tier === tier && from.plan === period && from.signature !== wantSig() && 'signature' in sigField();
+    call(Object.assign({ action: 'change', tier: tier, plan: period }, sigField(), extra), $('start'), 'Changing your plan…', function (answer) {
       if (answer.change === 'kept') return 'Done. You keep your current plan.';
-      if (answer.change === 'at_period_end') return 'Done. Your plan changes on ' + (longDate(answer.change_at) || 'the date shown') + '. We emailed you the details.';
+      if (answer.change === 'at_period_end') {
+        return sigOnly
+          ? 'Done. Shop Signature ends on ' + (longDate(answer.change_at) || 'the date shown') + '. Your Shop plan stays as it is.'
+          : 'Done. Your plan changes on ' + (longDate(answer.change_at) || 'the date shown') + '. We emailed you the details.';
+      }
+      if (sigOnly) return 'Done. Shop Signature is on for your shop now. Your receipt is under Update card or see invoices.';
       return changedNowText(answer.from, answer.to, answer);
     });
   });
   $('change-open').addEventListener('click', function () {
     mode = 'change';
+    if (sigPage()) $('sig-add').checked = planSignature() === true;
     var c = currentChoice();
     if (c) {
       document.querySelector('input[name="period"][value="' + c.plan + '"]').checked = true;
