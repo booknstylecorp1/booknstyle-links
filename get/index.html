@@ -163,8 +163,8 @@
   // AD TAG: /get/?c=ig-pro-ny passes the ad's name to the stores, so each
   // store counts installs per ad. No tag, or an odd one: the plain links, as
   // before. APPLE_PT is the account number inside any App Store Connect
-  // campaign link (not a secret); while it is empty Apple gets no tag.
-  var APPLE_PT = '';
+  // campaign link (not a secret), added Dec 21 2026.
+  var APPLE_PT = '129472783';
   var tag = (/[?&]c=([a-z0-9-]{1,40})(?:&|$)/.exec(location.search) || [])[1] || '';
   if (tag && appStore && APPLE_PT) {
     appStore += '?pt=' + APPLE_PT + '&ct=' + tag + '&mt=8';
