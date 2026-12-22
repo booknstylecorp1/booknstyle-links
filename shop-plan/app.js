@@ -434,6 +434,8 @@
         $('sig-list').appendChild(li);
       });
     }
+    // Which visits have no check-in (a page saved before Dec 21 has no place for it).
+    if ($('sig-not')) $('sig-not').textContent = kit.notOffered || '';
   }
 
   function renderChoose() {

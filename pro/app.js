@@ -395,6 +395,10 @@
       list.appendChild(li);
     });
   }
+  // Which visits have no check-in, under each list (a cached page may not have the place for it).
+  function sayNotOffered(id, kit) {
+    if ($(id)) $(id).textContent = kit.notOffered ? kit.notOffered + ' ' + (kit.proOnly || '') : '';
+  }
   function setPrice(id, label, per) {
     var el = $(id);
     while (el.firstChild) el.removeChild(el.firstChild);
@@ -477,6 +481,7 @@
       $('sig-choose-pitch').textContent = kit.pitch;
       $('sig-choose-honest').textContent = kit.honest;
       fillList('sig-benefits', ['Everything in Pro'].concat(kit.features));
+      sayNotOffered('sig-choose-not', kit);
     }
   }
 
@@ -580,7 +585,7 @@
           : ' You can also start your plan now.');
         // Signature open: the free month already has it; the choice of Pro or
         // Signature is for after it, and nothing is charged before its end.
-        if (sigOpen()) until.textContent += ' Your 30 free days include every Signature feature. Choose Pro or Signature for after them.';
+        if (sigOpen()) until.textContent += ' Your 30 free days include Signature, except priority support. Choose Pro or Signature for after them.';
         until.hidden = false;
       }
       presetTier();
@@ -685,6 +690,7 @@
     $('sig-up-pitch').textContent = kit.pitch;
     $('sig-up-honest').textContent = kit.honest;
     fillList('sig-up-list', ['Everything in Pro'].concat(kit.features));
+    sayNotOffered('sig-up-not', kit);
     var line = '';
     var canMove = false;
     if (plan.cancel_at_period_end) {
@@ -766,7 +772,7 @@
           PRICES[from].label + proEach + ' Arrival check-in and the other Signature features stop now.'
         : free
         ? 'Nothing is charged today. Your first charge, on ' + end + ', is for Pro: ' + PRICES[from].label + proEach +
-          ' Your free month keeps every Signature feature until it ends.'
+          ' Your free month keeps its Signature features until it ends.'
         : 'Your plan moves to Pro now. Nothing is charged today: the unused part of Signature comes off your next bill, on ' + end +
           '. Then ' + PRICES[from].label + proEach + ' Arrival check-in and the other Signature features stop now.';
       $('sig-confirm-consent').hidden = true;
