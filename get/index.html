@@ -6,7 +6,7 @@
 <title>Get BookNStyle</title>
 <meta name="description" content="Get the BookNStyle app on the App Store or Google Play.">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eWX87SmurEY3GolNCBQxF/Yh/fd48LUU59iY0AYRtkU='; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8GCguGqfxUn/fYqfx72aT8Yp7yu2vKfZZkHbBfxA7jg='; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#0A0B11">
 <meta name="color-scheme" content="dark">
@@ -18,6 +18,8 @@
     iPhone or iPad   -> the App Store page
     Android          -> the Google Play page
     anything else    -> /join/ (what pros get, with both store buttons)
+  An ad for pros (?c= with "pro" in the tag, any phone or computer)
+                     -> /get/pro/ (the 30 free days, one button)
   Until launch day STORE_LINKS is empty, so everyone lands on /join/, which
   says "Coming soon". On launch day web/launch/apply.mjs writes both links
   from web/launch/launch.json (never by hand; RUNBOOK step 8), together with
@@ -186,6 +188,15 @@
   if (googlePlay && isAndroid) addLink(googlePlay, 'Get it on Google Play');
   if (appStore) addLink(appStore, 'Download on the App Store');
   if (googlePlay && !isAndroid) addLink(googlePlay, 'Get it on Google Play');
+
+  // ADS FOR PROS (Dec 24 2026): a tag with the word "pro" in it (tt-pro-ny,
+  // ig-pro-ny) opens /get/pro/, the page that says what a pro gets, with the
+  // tag kept. Its one button is the store link above. Every other tag, and no
+  // tag (the postcards), go straight to the store as before.
+  if (/(?:^|-)pro(?:-|$)/.test(tag)) {
+    location.replace('/get/pro/' + location.search);
+    return;
+  }
 
   var target = JOIN;
   if (isIOS && appStore) target = appStore;
