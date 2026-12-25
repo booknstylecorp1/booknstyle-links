@@ -6,12 +6,12 @@
 <title>Get BookNStyle</title>
 <meta name="description" content="Get the BookNStyle app on the App Store or Google Play.">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8GCguGqfxUn/fYqfx72aT8Yp7yu2vKfZZkHbBfxA7jg='; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-q+LrGwoj8wUtQC0aDIE4gcAqWDgJDd9cvAQG06KuRjA='; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#0A0B11">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/img/mark.png">
-<noscript><meta http-equiv="refresh" content="0;url=/join/?utm_source=postcard"></noscript>
+<noscript><meta http-equiv="refresh" content="0;url=https://booknstyle.com/waitlist/?utm_source=get_link"></noscript>
 <!--
   https://app.booknstyle.com/get : the smart link printed as the QR code on
   the pro postcards (Oct 2026). One code for every phone:
@@ -37,7 +37,7 @@
   stylesheet would make the redirect below wait for it to download. Only
   the fonts come from this site (/assets/webfonts/), and fonts never hold
   up a script. The buttons are styled by position, so the script stays as
-  it is: the first link is the gold one (today: See what pros get), the
+  it is: the first link is the gold one (the store link), the
   rest are outlined.
 -->
 <style>
@@ -132,7 +132,7 @@
     <h1 id="title">Taking you to <em>BookNStyle</em></h1>
     <p class="sub" id="note">If nothing happens, pick your store below.</p>
     <div class="links" id="links">
-      <a id="join" href="/join/?utm_source=postcard">See what pros get with BookNStyle</a>
+      <a id="join" href="https://booknstyle.com/waitlist/?utm_source=get_link">See BookNStyle on your phone</a>
     </div>
   </section>
 </main>
@@ -142,12 +142,14 @@
 
   // STORE LINKS: empty until the apps are live. Written on launch day by
   // web/launch/apply.mjs from web/launch/launch.json (never by hand;
-  // RUNBOOK step 8). The App Store link alone: Android goes to /join/.
+  // RUNBOOK step 8). The App Store link alone: Android goes to the page for computers.
   var STORE_LINKS = {
     appStore: 'https://apps.apple.com/app/id6813224710',
     googlePlay: 'https://play.google.com/store/apps/details?id=com.booknstyle.app'
   };
-  var JOIN = '/join/?utm_source=postcard';
+  // On a computer (Dec 24 2026): the page for clients and pros, with both store
+  // badges and a QR code to scan. It was /join/, a page for pros only.
+  var COMPUTER = 'https://booknstyle.com/waitlist/?utm_source=get_link';
 
   function link(key) {
     var url = String(STORE_LINKS[key] || '').trim();
@@ -198,7 +200,9 @@
     return;
   }
 
-  var target = JOIN;
+  if (tag) COMPUTER += '&utm_campaign=' + tag;
+  document.getElementById('join').href = COMPUTER;
+  var target = COMPUTER;
   if (isIOS && appStore) target = appStore;
   else if (isAndroid && googlePlay) target = googlePlay;
 

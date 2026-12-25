@@ -41,7 +41,13 @@ test('/get/: an ad for pros opens /get/pro/ with its whole address kept', () => 
 test('/get/: client ads, the postcards and look-alike words still go straight to the store', () => {
   assert.equal(run(get, '', UA.tiktokIos, 5).to, 'https://apps.apple.com/app/id6813224710');
   assert.equal(run(get, '', UA.instagramAndroid, 5).to, 'https://play.google.com/store/apps/details?id=com.booknstyle.app');
-  assert.equal(run(get, '', UA.mac).to, '/join/?utm_source=postcard');
+  // On a computer: the page for clients and pros, with the QR code. The ad's name stays on it.
+  assert.equal(run(get, '', UA.mac).to, 'https://booknstyle.com/waitlist/?utm_source=get_link');
+  assert.equal(run(get, '?c=ig-client-ny', UA.mac).to, 'https://booknstyle.com/waitlist/?utm_source=get_link&utm_campaign=ig-client-ny');
+  assert.equal(run(get, '?c=ig-client-ny', UA.mac).els.join.href, 'https://booknstyle.com/waitlist/?utm_source=get_link&utm_campaign=ig-client-ny');
+  assert.equal(run(get, '?c=<b>', UA.mac).to, 'https://booknstyle.com/waitlist/?utm_source=get_link');
+  assert.equal(run(get, '?c=tt-pro-ny', UA.mac).to, '/get/pro/?c=tt-pro-ny');
+  assert.equal(run(get, '', UA.mac, 5).to, 'https://apps.apple.com/app/id6813224710'); // an iPad says Macintosh
   for (const c of ['ig-client-ny', 'promo-ny', 'web-qr']) {
     assert.equal(run(get, `?c=${c}`, UA.tiktokIos, 5).to, `https://apps.apple.com/app/id6813224710?pt=129472783&ct=${c}&mt=8`);
   }
