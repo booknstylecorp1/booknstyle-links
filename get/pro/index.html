@@ -50,7 +50,9 @@
   The words about the 30 days follow the Terms, "Free days": 30 days from the
   day the page goes live, no payment method, nothing charged at the end
   unless a plan was started, new bookings pause, the page is kept. Change
-  them together.
+  them together. The line under the offer names who it is for and the plan
+  that follows, on the first screen with the word free (free days review,
+  Dec 11 2026). The home page of booknstyle.com says the same line.
 
   Rules for this page: no prices, no competitor names, no full screen
   spinner, no link to the billing page (scripts/billing-guard.mjs). The build
@@ -94,6 +96,10 @@
   h1 em, h2 em { font-style: italic; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text;
     color: transparent; padding: 0 .08em .06em 0; }
   .lead { max-width: 34ch; margin: 12px auto 0; color: var(--text-2); font-size: 1rem; line-height: 1.5; text-wrap: balance; }
+
+  /* Beside the offer, always on the first screen: who the free days are for and the plan that follows */
+  .terms { max-width: 44ch; margin: 8px auto 0; color: var(--text-2); font-size: .8125rem; line-height: 1.45; text-wrap: balance; }
+  .terms a { color: var(--champ-l); text-underline-offset: 3px; padding-block: 14px; }
 
   /* The film: the lower part of the first screen, fading up into the dark */
   .film { position: relative; flex: 1 0 20rem; margin-top: -8px; overflow: hidden; }
@@ -170,6 +176,7 @@
     .words { grid-column: 1; text-align: left; padding: 7vh 0 0; }
     h1 { font-size: clamp(3.5rem, 6vw, 5rem); } h2 { font-size: 2.75rem; }
     .lead { margin: 20px 0 0; max-width: 36ch; font-size: 1.1875rem; text-wrap: pretty; }
+    .terms { margin: 14px 0 0; font-size: .9375rem; text-wrap: pretty; }
     .film { grid-column: 2; grid-row: 1 / span 6; position: sticky; top: 4vh; align-self: start; margin: 4vh 0; width: 100%;
       aspect-ratio: 9 / 16; max-height: 92vh; border-radius: 32px; box-shadow: 0 0 0 1px var(--line), 0 50px 90px -40px rgba(0, 0, 0, .9); }
     .film::before, .film::after { display: none; }
@@ -193,6 +200,7 @@
     .words { padding-top: 14px; }
     h1 { font-size: min(2.5rem, 7vw); } h2 { font-size: 2rem; }
     .lead { margin-top: 10px; font-size: 1rem; }
+    .terms { margin-top: 8px; font-size: .8125rem; }
     .cta { padding-top: 18px; }
     .film { border-radius: 24px; }
     .motion { right: 2px; bottom: 2px; }
@@ -215,6 +223,7 @@
     <div class="words">
       <h1>Your first 30&nbsp;days <em>are free.</em></h1>
       <p class="lead">No card needed. Every BookNStyle Pro tool, and no commission on your services.</p>
+      <p class="terms">For new independent pros in the US, one free month per pro. Then a Pro plan to keep taking bookings. Standard card processing applies. <a href="https://legal.booknstyle.com/terms/">Terms&nbsp;apply.</a></p>
     </div>
     <div class="film" id="film">
       <img src="/get/pro/still.webp" width="720" height="1280" alt="A phone on a salon table shows a new booking in BookNStyle: a silk press, today at 9:30 AM. Sample screen." fetchpriority="high" decoding="async">
