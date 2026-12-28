@@ -74,6 +74,6 @@ test('/get/pro/: one button, no price, no dash, opens in the same window', () =>
 });
 test('/get/pro/: who the offer is for and the plan after it are on the first screen, with the Terms', () => {
   const first = page.slice(page.indexOf('<h1>'), page.indexOf('<div class="film"'));
-  assert.match(first, /are free\./);
+  assert.match(first, /Your first 30&nbsp;days are free\.<\/span> <span>No card needed\./);
   assert.match(first, /For new independent pros in the US, one free month per pro\. Then a Pro plan to keep taking bookings\. Standard card processing applies\. <a href="https:\/\/legal\.booknstyle\.com\/terms\/">Terms&nbsp;apply\.<\/a>/);
 });
