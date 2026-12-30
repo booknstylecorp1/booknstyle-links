@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-yHPmGwC/h4Wsfl4b8D4XSzhU1H4ZD7E+0LgFfgMsyak='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8HolXZBoCCkEkWTRQm/459BrA9hCKjYtTnsajyIN2Y4='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -367,14 +367,20 @@
 
   // Web booking: may this link be shown on the web? A plain yes or no from the
   // database, never whose link it is. Anything but yes leaves this page as is.
-  function webAsk(args, onYes) {
+  // No answer (a dropped request, a server fault) is asked again twice, after short waits.
+  function webAsk(args, onYes, asked) {
     var KEY = 'sb_publishable_Vc4MPxSdXx1FmL3562bLUQ_A_KwQeVe';
     if (!window.fetch) return;
     fetch('https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/web_booking_link_open', {
       method: 'POST',
       headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify(args)
-    }).then(function (r) { return r.ok ? r.json() : false; }).then(function (yes) { if (yes === true) onYes(); }).catch(function () {});
+    }).then(function (r) {
+      if (r.status >= 500 || r.status === 429) throw new Error('no answer');
+      return r.ok ? r.json() : false;
+    }).then(function (yes) { return yes === true; }, function () {
+      if ((asked || 0) < 2) setTimeout(function () { webAsk(args, onYes, (asked || 0) + 1); }, asked ? 1800 : 600);
+    }).then(function (yes) { if (yes) onYes(); });
   }
   function offerOnTheWeb(token) {
     if (!/^[0-9a-f]{32}$/.test(token)) return;

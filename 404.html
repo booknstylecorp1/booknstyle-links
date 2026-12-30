@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-JL6VNXDN/4unmMOhhdfe7F3PRGrs3rpMCXsupfK2G/I='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-GVhImQK662AvtnUrcP+NogcgjTSIlbAA0VpNUugSGpc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -1949,6 +1949,49 @@
       .then(function (res) { return res.ok ? res.json() : null; })
       .catch(function () { return null; });
   }
+  // A read that decides what this page is. No answer (offline, a dropped request, a server fault) is asked
+  // again twice, after short waits, and then rejects: never the same as the server's own "there is none".
+  var ASK_AGAIN_MS = [600, 1800];
+  function firstRead(name, body, asked) {
+    var n = asked || 0;
+    return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (res.status >= 500 || res.status === 429 || res.status === 408) throw new Error('no answer');
+      return res.ok ? res.json() : null;
+    }).catch(function (e) {
+      if (n >= ASK_AGAIN_MS.length) throw e;
+      return new Promise(function (resolve) { setTimeout(resolve, ASK_AGAIN_MS[n]); }).then(function () { return firstRead(name, body, n + 1); });
+    });
+  }
+  // Still no answer, on a link that names a pro or a shop: say so, and ask again on a tap (again()).
+  var tappedAgain = false;
+  function unread(again) {
+    ['loading', 'pro', 'shop', 'generic-note', 'generic-btn'].forEach(hide);
+    $('generic-eyebrow').textContent = 'BookNStyle';
+    $('generic-title').textContent = "We couldn't load this page.";
+    $('generic-sub').textContent = 'Check your connection.';
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'generic-again';
+    b.className = 'btn btn--gold';
+    b.textContent = 'Try again';
+    b.addEventListener('click', function () {
+      tappedAgain = true;
+      b.parentNode.removeChild(b);
+      hide('generic');
+      show('generic-btn');
+      // What was drawn before the page gave up, as it was written.
+      ['pro', 'shop'].forEach(function (id) { $(id).parentNode.replaceChild(BLANK[id].cloneNode(true), $(id)); });
+      show('loading');
+      again();
+    });
+    $('generic-btn').parentNode.insertBefore(b, $('generic-btn'));
+    show('generic');
+    if (tappedAgain) b.focus({ preventScroll: true });
+  }
   // The health data policy, in the footer after Support.
   function healthLink() {
     var support = document.querySelector('footer a[href="https://legal.booknstyle.com/support/"]');
@@ -2005,15 +2048,16 @@
         keepFresh('shop', function () { return shopAgain(shopHandle, proHandle, id); });
       });
     };
-    rpc('get_shop_page', { p_handle: shopHandle }).then(function (shopPage) {
+    var openShop = function () { firstRead('get_shop_page', { p_handle: shopHandle }).then(function (shopPage) {
       if (!(shopPage && shopPage.shop && shopPage.shop.id)) { openHandle(shopHandle); return; }
       var team = Array.isArray(shopPage.team) ? shopPage.team : [];
       if (shopPage.shop.taking_bookings !== true || linkedPro(team, proHandle, null)) return drawShop(shopPage, null);
       // Not a current handle: an old one (040) still finds the pro.
-      return rpc('resolve_handle', { p_handle: proHandle }).then(function (id) {
+      return firstRead('resolve_handle', { p_handle: proHandle }).then(function (id) {
         return drawShop(shopPage, typeof id === 'string' ? id : null);
       });
-    }).catch(function () { showGeneric(false); });
+    }).catch(function () { unread(function () { shopOpen = webOpenFor(shopHandle); openShop(); }); }); };
+    openShop();
     return;
   }
 
@@ -2102,12 +2146,7 @@
 
   function openHandle(handle) {
   var open = webOpenFor(handle);
-  fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_invite_card', {
-    method: 'POST',
-    headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_handle: handle })
-  })
-    .then(function (res) { return res.ok ? res.json() : null; })
+  firstRead('get_pro_invite_card', { p_handle: handle })
     .then(function (card) {
       if (card && card.id) {
         return readPro(card, handle, open).then(function (r) {
@@ -2118,13 +2157,7 @@
       // No pro: is it a shop's link (119)? While shops are switched off, or
       // before 119 is applied, this answers null or 404, and the page goes
       // on as before. A test shop's handle is never asked for.
-      return (TEST_SHOP_HANDLE.test(handle) ? Promise.resolve(null) : fetch(SUPABASE_URL + '/rest/v1/rpc/get_shop_page', {
-        method: 'POST',
-        headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_handle: handle })
-      })
-        .then(function (res) { return res.ok ? res.json() : null; })
-        .catch(function () { return null; }))
+      return (TEST_SHOP_HANDLE.test(handle) ? Promise.resolve(null) : firstRead('get_shop_page', { p_handle: handle }))
         .then(function (shopPage) {
           if (shopPage && shopPage.shop && shopPage.shop.id) {
             return readShop(shopPage, handle, null, null, open).then(function (draw) {
@@ -2134,12 +2167,7 @@
           }
           // No pro yet: is the name held on the waitlist? Before 055 is applied
           // this answers 404, and the page says "couldn't find" as before.
-          return fetch(SUPABASE_URL + '/rest/v1/rpc/waitlist_handle_is_held', {
-            method: 'POST',
-            headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ p_handle: handle })
-          })
-            .then(function (res) { return res.ok ? res.json() : false; })
+          return firstRead('waitlist_handle_is_held', { p_handle: handle })
             .then(function (held) {
               if (held === true) showHeld(handle);
               else showGeneric(true);
@@ -2147,8 +2175,8 @@
         });
     })
     .catch(function () {
-      // Offline or the server is down: still give them something to do.
-      showGeneric(false);
+      // Offline or the server is down: say so, and ask again on a tap.
+      unread(function () { openHandle(handle); });
     });
   }
 })();
