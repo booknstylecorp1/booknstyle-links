@@ -2628,7 +2628,8 @@
       };
       var shownWords = B.showWords;
       B.askWords = function () { return API.words(f.serviceId, { payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }).then(function (res) {
-        if (B.showWords !== shownWords) return;
+        // Once the booking itself is on its way, its own answer decides.
+        if (B.showWords !== shownWords || ui.going) return;
         if (res.ok && res.data) { B.showWords(res.data.words); return; }
         // The server refuses this service already: said now, not after the card is typed.
         if (res.status === 403 || res.status === 409) { idle(ui); say(res); bookBtn.disabled = true; }
@@ -2674,7 +2675,7 @@
     var CODE_INSTEAD = { needs_code: 1, guest_off: 1, account_refused: 1, client_restricted: 1, account_limited: 1, account_closed: 1, client_dispute_open: 1 };
     function codeInstead(code) { return !!CODE_INSTEAD[code]; }
     function whyCode(code, res) { return code === 'needs_code' || code === 'guest_off' ? words('guest_off') : code === 'account_refused' ? words(code) : (res ? wordsFor(res) : words(code)) + ' ' + words('use_code'); }
-    function idle(ui) { ui.bookBtn.disabled = false; ui.bookBtn.removeAttribute('data-sent'); ui.bookBtn.textContent = 'Book'; }
+    function idle(ui) { ui.going = false; ui.bookBtn.disabled = false; ui.bookBtn.removeAttribute('data-sent'); ui.bookBtn.textContent = 'Book'; }
     function joinAndBook() {
       var ui = B.ui;
       var v = ui.form().values();
@@ -2924,6 +2925,7 @@
     function book(f, m, taxCents) {
       var btn = B.ui.bookBtn;
       btn.disabled = true;
+      btn.setAttribute('data-sent', '1');
       btn.textContent = 'Booking';
       // Only the server's own words are ever agreed to: wait for them, or ask once more.
       if (!B.serverWords[wordsKey(f.serviceId)]) {
@@ -2943,7 +2945,7 @@
         return;
       }
       stopTimer();
-      btn.setAttribute('data-sent', '1');
+      B.ui.going = true;
       var chooser = B.card;
       function release(id) {
         unpaid = null;
