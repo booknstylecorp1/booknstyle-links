@@ -1049,7 +1049,7 @@
     var info = el('p', { id: 'bk-fee-info', class: 'bk-help bk-fee-info', text: C.BOOKING_FEE_INFO.body, hidden: true });
     var i = el('button', { type: 'button', class: 'bk-i', 'aria-label': C.BOOKING_FEE_INFO.buttonLabel, 'aria-expanded': 'false', 'aria-controls': 'bk-fee-info', text: 'i' });
     i.addEventListener('click', function () { info.hidden = !info.hidden; i.setAttribute('aria-expanded', info.hidden ? 'false' : 'true'); });
-    row(t, el('span', { class: 'bk-fee-label' }, [o.credit ? 'Booking fee' : 'Booking fee (card today)', i]), o.credit ? 'Covered by credit' : money(o.fee));
+    row(t, el('span', { class: 'bk-fee-label' }, [o.credit ? 'Booking ' : 'Booking fee (card ', el('span', { class: 'bk-keep' }, [o.credit ? 'fee' : 'today)', i])]), o.credit ? 'Covered by credit' : money(o.fee));
     row(t, 'Charged today', money(o.today), 'bk-total');
     box.appendChild(info);
     if (o.note) box.appendChild(el('p', { class: 'bk-help', text: o.note }));
