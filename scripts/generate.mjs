@@ -29,6 +29,7 @@
 
 import { Resvg } from '@resvg/resvg-js';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +75,23 @@ async function api(pathAndQuery, body) {
   if (!res.ok) throw new Error(`${pathAndQuery} → ${res.status} ${await res.text()}`);
   return res.json();
 }
+
+// The card a pro's page itself shows (migration 220): never a service the web leaves out. A server without it
+// answers 404, and the original is used, as the page does.
+async function proCard(handle) {
+  let web = null;
+  try {
+    web = await api('/rest/v1/rpc/get_pro_invite_card_web', { p_handle: handle });
+  } catch (e) {
+    if (!/ 404 /.test(e.message)) throw e;
+  }
+  return web?.id ? web : api('/rest/v1/rpc/get_pro_invite_card', { p_handle: handle });
+}
+
+// A short code made from the picture itself: apps that keep a link's picture by its address (Messages,
+// Instagram, WhatsApp) ask again once anything on it changes (a price, a name, a photo), and never otherwise.
+const pictureCode = (png) => createHash('sha256').update(png).digest('hex').slice(0, 10);
+const pictureAt = (file, code) => `${SITE}/og/${file}.png${code ? `?v=${code}` : ''}`;
 
 async function copyStatic(from, to) {
   await fs.mkdir(to, { recursive: true });
@@ -571,7 +589,7 @@ function proTags(card) {
   // the /book/ address, which every app version opens.
   const url = `${SITE}${canonicalPath(card.handle)}`;
   const appUrl = `${SITE}/book/${card.handle}`;
-  const image = `${SITE}/og/${card.handle}.png`;
+  const image = pictureAt(card.handle, card.pictureCode);
 
   const tags = `
 <title>${esc(title)}</title>
@@ -624,7 +642,7 @@ function shopTags(view) {
   const { title, description } = shopText(view);
   const url = `${SITE}${canonicalPath(view.handle)}`;
   const appUrl = `${SITE}/book/${view.handle}`;
-  const image = `${SITE}/og/${view.handle}.png`;
+  const image = pictureAt(view.handle, view.pictureCode);
   return `
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
@@ -656,7 +674,7 @@ const shopPage = (template, view) => withTags(template, shopTags(view));
 function proLinkTags(view) {
   const { title, description } = proLinkText(view);
   const url = `${SITE}/book/${view.shopHandle}/${view.handle}`;
-  const image = `${SITE}/og/${view.shopHandle}/${view.handle}.png`;
+  const image = pictureAt(`${view.shopHandle}/${view.handle}`, view.pictureCode);
   return `
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
@@ -798,7 +816,7 @@ async function main() {
     if (!HANDLE.test(handle ?? '')) continue;
     let card;
     try {
-      card = await api('/rest/v1/rpc/get_pro_invite_card', { p_handle: handle });
+      card = await proCard(handle);
     } catch (e) {
       console.warn(`skip ${handle}: ${e.message}`);
       continue;
@@ -819,11 +837,13 @@ async function main() {
     withStateDisplay(card, display);
     // A team pro (119): "Works at <Shop>" on the picture and in the text.
     card.worksAt = worksAtLine(card);
+    const picture = await previewImage(card, markUri);
+    card.pictureCode = pictureCode(picture);
     await fs.writeFile(path.join(OUT, 'book', `${handle}.html`), proPage(template, card));
     // The @name address /@<handle> (scripts/short-links.mjs): the same page.
     // Both copies name /@<handle> as rel=canonical and og:url.
     await writeShort(handle, proPage(template, card));
-    await fs.writeFile(path.join(OUT, 'og', `${handle}.png`), await previewImage(card, markUri));
+    await fs.writeFile(path.join(OUT, 'og', `${handle}.png`), picture);
     cards.set(handle, card);
     made++;
   }
@@ -850,9 +870,11 @@ async function main() {
     const view = shopView(page);
     // Only the shop asked for: an old handle answers with the current one.
     if (!view || view.handle !== handle) continue;
+    const picture = await previewImage(shopCard(view, pictureUrl(SUPABASE_URL, view.logoPath)), markUri);
+    view.pictureCode = pictureCode(picture);
     await fs.writeFile(path.join(OUT, 'book', `${handle}.html`), shopPage(template, view));
     await writeShort(handle, shopPage(template, view));
-    await fs.writeFile(path.join(OUT, 'og', `${handle}.png`), await previewImage(shopCard(view, pictureUrl(SUPABASE_URL, view.logoPath)), markUri));
+    await fs.writeFile(path.join(OUT, 'og', `${handle}.png`), picture);
     shopsMade++;
     // Each team pro's own link (153): book/<shop>/<pro>.html, served at
     // /book/<shop>/<pro>. The shop's folder also gets its own page as
@@ -867,8 +889,10 @@ async function main() {
     for (const proHandle of proHandles) {
       const pv = proLinkView(page, proHandle);
       if (!pv) continue;
+      const proPicture = await previewImage(proLinkCard(pv), markUri);
+      pv.pictureCode = pictureCode(proPicture);
       await fs.writeFile(path.join(OUT, 'book', handle, `${proHandle}.html`), proLinkPage(template, pv));
-      await fs.writeFile(path.join(OUT, 'og', handle, `${proHandle}.png`), await previewImage(proLinkCard(pv), markUri));
+      await fs.writeFile(path.join(OUT, 'og', handle, `${proHandle}.png`), proPicture);
       proLinksMade++;
     }
   }

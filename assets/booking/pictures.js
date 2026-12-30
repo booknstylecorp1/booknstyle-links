@@ -55,7 +55,7 @@
 
     var title = el('p', { class: 'pv-name', id: 'pv-name' });
     var count = el('p', { class: 'pv-count' });
-    var closeBtn = el('button', { type: 'button', class: 'pv-btn pv-x', 'aria-label': 'Close and go back to the services', on: { click: close } }, [icon(X)]);
+    var closeBtn = el('button', { type: 'button', class: 'pv-btn pv-x', 'aria-label': 'Close and go back to the page', on: { click: close } }, [icon(X)]);
     var stage = el('div', { class: 'pv-stage' });
     var playBtn = el('button', { type: 'button', class: 'pv-btn pv-play', hidden: '', on: { click: function () { wanted = video.paused; playOrPause(); } } });
     var prev = many ? el('button', { type: 'button', class: 'pv-btn pv-prev', 'aria-label': 'Previous picture', on: { click: function () { go(-1); } } }, [icon(PREV)]) : null;

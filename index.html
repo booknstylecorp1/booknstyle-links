@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-J0mPEo87wA5GH3WoOzb6eks9vrFioDjTSxysVYx4A4g='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-Ehtv/+u2ny/1Gr0YTGw7RCjOzO32Y5TVIsm0f6zHdMw='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -91,6 +91,7 @@
 <link rel="preload" href="/assets/webfonts/ibarra-real-nova-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/webfonts/ibarra-real-nova-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/editorial.css?v=20261208">
+<script src="/assets/booking/profile.js" defer></script>
 <style>
   /* Only what this page has. The rest is /assets/editorial.css. */
   .avatar {
@@ -152,6 +153,9 @@
   /* A shop's own cover video is made wide (2:1) and sits in the shop cover's
      own 150px box, so nothing below it moves. */
   .cover-video--shop { height: 150px; }
+  /* A pro's cover (174): the photo sits over the cover's edge, the eyebrow under it */
+  #pro.has-cover .center { display: flex; flex-direction: column; align-items: center; }
+  #pro.has-cover #avatar-slot { order: -1; }
   .cover-video button {
     position: absolute; right: 12px; bottom: 12px; width: 40px; height: 40px; border-radius: 50%; padding: 0;
     border: 1px solid rgba(255, 255, 255, .25); background: rgba(10, 11, 17, .55); color: #F5F4EE; cursor: pointer;
@@ -300,6 +304,7 @@
     .stores .google img { width: min(199px, calc(100vw - 30px)); margin: max(-12px, calc((100vw - 30px) * -.06)) 0; }
   }
 </style>
+<link rel="stylesheet" href="/assets/booking/profile.css">
 </head>
 <body>
   <header class="top">
@@ -439,6 +444,8 @@
   function $(id) { return document.getElementById(id); }
   // Settings the booking files read (assets/booking/booking.js).
   window.BNSConfig = { supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_PUBLISHABLE_KEY };
+  // The pro's and the shop's part of the page as written, for drawing it again (keepFresh).
+  var BLANK = { pro: $('pro').cloneNode(true), shop: $('shop').cloneNode(true) };
   function show(id) { $(id).hidden = false; }
   function hide(id) { $(id).hidden = true; }
 
@@ -589,22 +596,28 @@
   // Loads the booking files once (from this site only), then starts booking
   // in place. `first`: the service the client tapped, or the gold button.
   var bookingFiles = null;
+  var coreFile = null;
+  function script(src) {
+    return new Promise(function (resolve, reject) {
+      var t = document.createElement('script');
+      t.src = src;
+      t.onload = resolve;
+      t.onerror = reject;
+      document.head.appendChild(t);
+    });
+  }
+  // The app's own times code, also asked for after the first view (profile.js, the next open time).
+  function loadCore() {
+    if (!coreFile) { coreFile = script('/assets/booking/core.js'); coreFile.catch(function () { coreFile = null; }); }
+    return coreFile;
+  }
   function loadBooking() {
     if (bookingFiles) return bookingFiles;
     var css = document.createElement('link');
     css.rel = 'stylesheet';
     css.href = '/assets/booking/booking.css';
     document.head.appendChild(css);
-    function script(src) {
-      return new Promise(function (resolve, reject) {
-        var t = document.createElement('script');
-        t.src = src;
-        t.onload = resolve;
-        t.onerror = reject;
-        document.head.appendChild(t);
-      });
-    }
-    bookingFiles = script('/assets/booking/core.js').then(function () { return script('/assets/booking/booking.js'); });
+    bookingFiles = loadCore().then(function () { return script('/assets/booking/booking.js'); });
     return bookingFiles;
   }
   function bookingOn(page) {
@@ -619,13 +632,13 @@
     if (page.pics) { picNote = words; setTimeout(function () { loadPictures().catch(function () {}); }, 1200); }
     // Back in the middle of booking (below): the banner never shows during booking.
     var resuming = !!stored('session', 'bns-web-checkout:' + location.pathname);
-    if (resuming) banner.hideForBooking(); else banner.show();
+    if (!page.again) { if (resuming) banner.hideForBooking(); else banner.show(); }
     var started = false;
     var note = words;
-    // The card names a pro's first three services: the rest of the menu opens
-    // right here too.
+    // Only when the whole menu couldn't be read: the card names a pro's first
+    // three services, and the rest opens right here too.
     var all = null;
-    if (page.kind === 'pro' && page.more !== false && list.children.length >= 3) {
+    if (page.kind === 'pro' && !page.whole && page.more !== false && list.children.length >= 3) {
       all = document.createElement('button');
       all.type = 'button';
       all.className = 'bk-all';
@@ -679,14 +692,22 @@
     }
     list.addEventListener('click', onList, true);
     gold.addEventListener('click', onGold, true);
-    for (var i = 0; i < list.children.length; i++) {
+    function wireOpeners() { for (var i = 0; i < list.children.length; i++) {
       var opener = list.children[i].querySelector('.svc-name');
       opener.setAttribute('role', 'button');
       opener.setAttribute('tabindex', '0');
       opener.addEventListener('keydown', function (e) {
         if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && !window.BNSBook) { e.preventDefault(); e.currentTarget.click(); }
       });
-    }
+    } }
+    wireOpeners();
+    // The menu came after the first view: every row in the app's order, unless booking has started.
+    page.lateMenu = function (redraw) {
+      if (started) return;
+      redraw();
+      if (all && all.parentNode) all.parentNode.removeChild(all);
+      wireOpeners();
+    };
     // Back after a reload in the middle of booking (Instagram's browser can
     // reload when the client switches to Mail for the code).
     if (resuming) begin(null, false);
@@ -731,27 +752,29 @@
     });
     return out;
   }
-  // A pro's whole menu, read once: are there more services than the card's
-  // first three (`more`, false only when the database plainly says no), and
-  // each one's picture.
-  function menuOf(card) {
-    if (!card || !card.id) return Promise.resolve({ more: false, pics: null });
-    var id = encodeURIComponent(card.id);
-    return inTime(Promise.all([
-      readKey('/rest/v1/services?select=id,name,price_cents,duration_minutes,photo_url,categories(slug)&is_active=eq.true&limit=200&stylist_id=eq.' + id),
-      rpc('public_pro_page_videos', { p_pro: card.id })
+  // A pro's whole menu, read once at each visit, whether web booking is open
+  // or not: every service in the app's order (by name) with its id, words and
+  // picture, without the ones the web card leaves out (profile.js menu). `rows`
+  // null: it couldn't be read, and the card's first three show. `more`, false
+  // only when the database plainly says there are three or fewer.
+  var NO_MENU = { more: true, whole: false, pics: null, rows: null, left: 0 };
+  function menuOf(card, P, videos) {
+    return Promise.all([
+      readKey('/rest/v1/services?select=id,name,description,price_cents,duration_minutes,photo_url,categories(name,slug)&is_active=eq.true&order=name&limit=1000&stylist_id=eq.' + encodeURIComponent(card.id)),
+      videos
     ]).then(function (r) {
-      if (!Array.isArray(r[0])) return { more: true, pics: null };
-      var videos = videosById(r[1], 'service_id');
+      if (!Array.isArray(r[0]) || (!r[0].length && (card.services || []).length)) return NO_MENU;
+      var clips = videosById(r[1], 'service_id');
+      var menu = P.menu(r[0], card);
       var any = false;
-      var rows = r[0].map(function (s) {
-        var v = videos[s.id] || null;
+      var pics = menu.rows.map(function (s) {
+        var v = clips[s.id] || null;
         var photo = photoOf(s.photo_url);
         if (v || photo) any = true;
-        return { id: s.id, key: [s.name, Number(s.price_cents) || 0, Number(s.duration_minutes) || 0].join('|'), photo: photo, video: v, craft: (s.categories && s.categories.slug) || '' };
+        return { id: s.id, key: '', photo: photo, video: v, craft: (s.categories && s.categories.slug) || '' };
       });
-      return { more: rows.length > 3, pics: any ? rows : null };
-    }), { more: true, pics: null });
+      return { more: r[0].length > 3, whole: true, pics: any ? pics : null, rows: menu.rows, left: menu.left };
+    }).catch(function () { return NO_MENU; });
   }
   function shopPicsOf(shopPage) {
     return inTime(rpc('public_shop_videos', { p_shop: shopPage.shop.id }).then(function (rows) {
@@ -811,6 +834,7 @@
     img.height = 88;
     img.loading = 'lazy';
     img.decoding = 'async';
+    img.setAttribute('fetchpriority', 'low');
     img.src = src;
     img.onerror = function () { if (b.parentNode) b.parentNode.replaceChild(craftBox(pic.craft), b); };
     b.appendChild(img);
@@ -819,7 +843,18 @@
     sign.appendChild(svgIcon(pic.video ? PLAY_ICON : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'));
     b.appendChild(sign);
     b.bnsPicture = { name: s.name, photo: pic.photo, video: pic.video };
-    b.addEventListener('click', function () { openPicture(b); });
+    b.addEventListener('click', function () {
+      var items = [];
+      var first = 0;
+      Array.prototype.forEach.call(b.closest('ul').querySelectorAll('button.svc-pic'), function (x) {
+        if (x.closest('li').hidden) return;
+        if (x === b) first = items.length;
+        var p = x.bnsPicture;
+        if (p.video) items.push({ name: p.name, video: p.video.video, poster: p.video.poster, width: p.video.width, height: p.video.height, from: x });
+        if (p.photo) items.push({ name: p.name, photo: p.photo, from: x });
+      });
+      openPictures(items, first, b);
+    });
     li.insertBefore(b, li.firstChild);
   }
   // The large view's two small files, after the first view or on a tap.
@@ -839,19 +874,10 @@
     pictureFiles.catch(function () { pictureFiles = null; });
     return pictureFiles;
   }
-  function openPicture(b) {
+  function openPictures(items, first, b) {
     b.setAttribute('aria-busy', 'true');
     loadPictures().then(function () {
       b.removeAttribute('aria-busy');
-      var items = [];
-      var first = 0;
-      Array.prototype.forEach.call(b.closest('ul').querySelectorAll('button.svc-pic'), function (x) {
-        if (x.closest('li').hidden) return;
-        if (x === b) first = items.length;
-        var p = x.bnsPicture;
-        if (p.video) items.push({ name: p.name, video: p.video.video, poster: p.video.poster, width: p.video.width, height: p.video.height, from: x });
-        if (p.photo) items.push({ name: p.name, photo: p.photo, from: x });
-      });
       window.BNSPictures.open(items, first, b);
     }, function () {
       b.removeAttribute('aria-busy');
@@ -1064,7 +1090,32 @@
     });
   }
 
-  function showPro(card, handle, display, webOpen, menu) {
+  // A pro's cover photo (migration 174): a path in the pro-covers bucket,
+  // "<pro id>/cover-<number>.jpg" or ".png" (the database's own rule).
+  // Anything else: no cover.
+  var COVER_PATH = /^[0-9a-f-]{36}\/cover-[0-9]{10,16}\.(jpg|png)$/;
+  function coverPicture(path) {
+    return typeof path === 'string' && COVER_PATH.test(path) ? PHOTO_PREFIX + 'pro-covers/' + path : '';
+  }
+  // The cover across the top of the card, the photo in front of it (the
+  // shop page's look). Gone again if it doesn't load.
+  function addCover(view, url) {
+    if (!url) return false;
+    var c = document.createElement('img');
+    c.className = 'shop-cover';
+    c.alt = '';
+    c.decoding = 'async';
+    c.src = url;
+    c.onerror = function () { if (c.parentNode) c.parentNode.removeChild(c); view.classList.remove('has-cover'); };
+    view.insertBefore(c, view.firstChild);
+    view.classList.add('has-cover');
+    return true;
+  }
+
+  // more: what the page read beside the card (openPro): { P, data, menu, menuLate, videos }.
+  function showPro(card, handle, display, webOpen, more) {
+    var P = more && more.P;
+    var menu = (more && more.menu) || NO_MENU;
     var name = card.name || handle;
     // All-in only where a state law asks for it (owner, Dec 12 2026): the
     // visitor's state is unknown here, so the pro's state decides
@@ -1132,12 +1183,15 @@
     }
 
     var list = $('services');
+    var priceText = function (cents) { return price(cents + (allIn ? fee : 0)); };
     var addService = function (s) {
       var li = document.createElement('li');
+      if (s.id) { li.setAttribute('data-service-id', s.id); li.setAttribute('data-svc', s.id); }
       var left = document.createElement('span');
       left.className = 'svc-name';
       left.textContent = s.name;
-      var dur = duration(s.duration_minutes);
+      // As the app's row says it: "90 min · Hair".
+      var dur = s.categories !== undefined ? [s.duration_minutes ? s.duration_minutes + ' min' : '', (s.categories && s.categories.name) || 'General'].filter(Boolean).join(' · ') : duration(s.duration_minutes);
       if (dur) {
         var d = document.createElement('span');
         d.className = 'svc-dur';
@@ -1146,7 +1200,7 @@
       }
       var right = document.createElement('span');
       right.className = 'svc-price';
-      right.textContent = price(s.price_cents + (allIn ? fee : 0));
+      right.textContent = priceText(s.price_cents);
       // The service's own price, for the booking files (decision 13).
       li.setAttribute('data-cents', String(Number(s.price_cents) || 0));
       if (allIn && fee) {
@@ -1157,13 +1211,19 @@
       }
       li.appendChild(left);
       li.appendChild(right);
-      if (menu) addPicture(li, menu.pics, s, s.id);
+      addPicture(li, menu.pics, s, s.id);
+      if (P) P.describe(li, s.description);
       list.appendChild(li);
       return li;
     };
-    if (menu && menu.pics) list.classList.add('has-pics');
-    (card.services || []).forEach(function (s) { addService(s); });
-    if (list.children.length) show('services');
+    var drawMenu = function () {
+      list.textContent = '';
+      list.classList.toggle('has-pics', !!menu.pics);
+      (menu.rows || card.services || []).forEach(function (s) { addService(s); });
+      list.hidden = !list.children.length;
+    };
+    drawMenu();
+    var page = null;
 
     // Not bookable yet: says so in its own box, once launched. Before launch
     // nobody can book anyone yet, so the page stays as it is below.
@@ -1190,6 +1250,7 @@
     var tag = '@' + current;
     var btn = $('pro-book');
     var note = $('pro-note');
+    picNote = note;
     if (LIVE) openInApp(btn, current);
     if (!LIVE) {
       // Before launch: join the waitlist, tagged with this pro's link.
@@ -1201,7 +1262,8 @@
       $('pro-book-label').textContent = 'Book with ' + who;
       btn.href = '#services';
       note.textContent = '';
-      bookingOn({ kind: 'pro', handle: current, card: card, display: display, allIn: allIn, more: menu.more, pics: menu.pics, addService: addService });
+      page = { kind: 'pro', handle: current, card: card, display: display, allIn: allIn, more: menu.more, whole: menu.whole, again: !!more.again, pics: menu.pics, addService: addService, streetOf: function (id) { return P ? streetOf(P, more.data, id) : ''; } };
+      bookingOn(page);
     } else {
       // Launched: "Book with <name>" opens the store for this phone (on a
       // computer, the badges below) and copies the handle for sign-up,
@@ -1229,10 +1291,31 @@
       }
     }
 
-    // The cover video (176) goes in before the card shows, so nothing moves.
-    var shownPro = function () { show('pro'); finish(); };
-    if (card.id) addCoverVideo('public_pro_page_videos', { p_pro: card.id }, $('pro'), name, shownPro);
-    else shownPro();
+    // The cover photo wins over the cover video, as in the app. The video goes
+    // in before the card shows; one still on its way gets its place at once.
+    var view = $('pro');
+    if (!addCover(view, coverPicture(card.cover_path)) && more) placeCoverVideo(more.videos, view, name);
+    if (P) {
+      view.classList.add('pf');
+      var drawRest = function () {
+        P.draw({ view: view, card: card, name: name, data: more.data, menu: { rows: menu.rows || card.services || [], left: menu.left }, api: { rpc: rpc, readKey: readKey },
+          bookable: !!page, gold: btn, note: note, priceText: priceText, openPictures: openPictures, photoOf: photoOf, initials: initialsBadge, loadCore: loadCore });
+      };
+      drawRest();
+      // Too slow for the first view: every service, in the app's order, as soon as it is here.
+      if (!menu.rows && more.menuLate) more.menuLate.then(function (late) {
+        if (!late.rows || !view.isConnected) return;
+        var again = function () { menu = late; drawMenu(); P.lateMenu(view, menu); };
+        if (page) { page.pics = late.pics; page.lateMenu(function () { page.whole = true; again(); }); } else again();
+      });
+    }
+    show('pro');
+    finish();
+  }
+  // The street address of one of the pro's places (profile.js), for the review before a client books. '' for a private one.
+  function streetOf(P, data, id) {
+    var rows = Array.isArray(data.got.places) ? data.got.places : [];
+    return P.placeLine(rows.filter(function (p) { return p && p.id === id; })[0]);
   }
 
   // ---- A shop's page (Shops plan 1.3, migration 119) ----
@@ -1388,7 +1471,7 @@
     return null;
   }
 
-  function showShop(page, handle, proHandle, resolvedId, webOpen, pics) {
+  function showShop(page, handle, proHandle, resolvedId, webOpen, pics, again) {
     var shop = page.shop;
     var name = String(shop.name || '').trim() || handle;
     var current = shop.handle && HANDLE_PATTERN.test(shop.handle) ? shop.handle : handle;
@@ -1409,15 +1492,10 @@
       try { history.replaceState(null, '', want + location.search + location.hash); } catch (e) { /* keep the old address */ }
     }
 
-    var cover = shopPicture(shop.cover_path);
-    if (cover) {
-      var c = document.createElement('img');
-      c.className = 'shop-cover';
-      c.alt = '';
-      c.src = cover;
-      c.onerror = function () { if (c.parentNode) c.parentNode.removeChild(c); };
-      $('shop').insertBefore(c, $('shop').firstChild);
-    }
+    // A team pro's own link shows their cover photo (174) when they have
+    // one; otherwise, and on the shop's own page, the shop's cover.
+    var ownCover = pro ? coverPicture(pro.cover_path) : '';
+    addCover($('shop'), ownCover || shopPicture(shop.cover_path));
     var logoSlot = $('shop-logo-slot');
     var logo = pro
       ? (typeof pro.avatar_url === 'string' && pro.avatar_url.indexOf(PHOTO_PREFIX) === 0 && !/[\s"'<>\\]|\.\./.test(pro.avatar_url) ? pro.avatar_url : '')
@@ -1603,7 +1681,8 @@
       $('shop-book-label').textContent = pro ? 'Book with ' + buttonName(proName) : name.length <= 24 ? 'Book at ' + name : 'Book now';
       btn.href = '#shop-menu';
       note.textContent = '';
-      bookingOn({ kind: 'shop', handle: current, shopHandle: current, proHandle: pro ? proCurrent : null, shopPage: page, linkedPro: pro, allIn: allIn, pics: pics });
+      bookingOn({ kind: 'shop', handle: current, shopHandle: current, proHandle: pro ? proCurrent : null, shopPage: page, linkedPro: pro, allIn: allIn, pics: pics, again: !!again,
+        streetOf: function () { return shop.address ? [shop.address, shop.city, shop.state, shop.postal_code].filter(Boolean).join(', ') : ''; } });
     } else if (pro) {
       var who = buttonName(proName);
       if (!LIVE) {
@@ -1627,7 +1706,8 @@
 
     // The cover video (176) goes in before the card shows, so nothing moves.
     var shownShop = function () { show('shop'); finish(); };
-    if (pro && pro.pro_id) addCoverVideo('public_pro_page_videos', { p_pro: pro.pro_id }, $('shop'), proName, shownShop);
+    if (pro && ownCover) shownShop();
+    else if (pro && pro.pro_id) addCoverVideo('public_pro_page_videos', { p_pro: pro.pro_id }, $('shop'), proName, shownShop);
     else if (!pro && shop.id) addCoverVideo('public_shop_videos', { p_shop: shop.id }, $('shop'), name, shownShop);
     else shownShop();
   }
@@ -1720,83 +1800,109 @@
   // Low Power Mode on an iPhone (or any refused autoplay): play() is turned
   // down, and the still stays. Only files in BookNStyle's own pro-videos
   // storage are used; everything is built as elements, never as markup.
-  // It is put in BEFORE the card shows (shown() is called after), waiting at
-  // most COVER_WAIT_MS for the answer; one that comes later is left out, so
-  // nothing on the card ever moves.
+  // Nothing on the card ever moves for it. On a pro's page an answer still on
+  // its way gets its place at the top at once (placeCoverVideo). On a shop's
+  // it goes in before the card shows, waiting at most COVER_WAIT_MS; a later
+  // one only takes the place of a shop's cover photo, in the same box.
   var VIDEO_PATH = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(mp4|jpg)$/i;
   var PLAY_ICON = 'M8 5v14l11-7z';
   var PAUSE_ICON = 'M7 5h4v14H7zM13 5h4v14h-4z';
   var COVER_WAIT_MS = 800;
+  // The cover among a page's videos, or null.
+  function coverOf(rows) {
+    var cover = Array.isArray(rows) ? rows.filter(function (r) { return r && r.kind === 'cover'; })[0] : null;
+    return cover && VIDEO_PATH.test(cover.video_path || '') && VIDEO_PATH.test(cover.poster_path || '') ? cover : null;
+  }
   function addCoverVideo(fn, params, view, name, shown) {
-    var VIDEO_PREFIX = SUPABASE_URL + '/storage/v1/object/public/pro-videos/';
     var done = false;
     function showNow() { if (!done) { done = true; shown(); } }
     setTimeout(showNow, COVER_WAIT_MS);
     rpc(fn, params).then(function (rows) {
-      // The timer stays: if anything below fails, the card still shows.
-      if (done) return;
-      var cover = Array.isArray(rows) ? rows.filter(function (r) { return r && r.kind === 'cover'; })[0] : null;
-      if (!cover || !VIDEO_PATH.test(cover.video_path || '') || !VIDEO_PATH.test(cover.poster_path || '')) { showNow(); return; }
-      var box = document.createElement('div');
-      box.className = 'cover-video' + (fn === 'public_shop_videos' ? ' cover-video--shop' : '');
-      var video = document.createElement('video');
-      video.muted = true;
-      video.defaultMuted = true;
-      video.loop = true;
-      video.playsInline = true;
-      video.setAttribute('muted', '');
-      video.setAttribute('playsinline', '');
-      video.setAttribute('preload', 'metadata');
-      video.setAttribute('disablepictureinpicture', '');
-      video.setAttribute('disableremoteplayback', '');
-      video.setAttribute('aria-label', 'Short silent video from ' + name);
-      video.poster = VIDEO_PREFIX + cover.poster_path;
-      video.src = VIDEO_PREFIX + cover.video_path;
-      var button = document.createElement('button');
-      button.type = 'button';
-      var ns = 'http://www.w3.org/2000/svg';
-      var svg = document.createElementNS(ns, 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('aria-hidden', 'true');
-      var icon = document.createElementNS(ns, 'path');
-      svg.appendChild(icon);
-      button.appendChild(svg);
-      box.appendChild(video);
-      box.appendChild(button);
+      var cover = coverOf(rows);
+      var shop = fn === 'public_shop_videos';
       var old = view.querySelector('.shop-cover');
-      if (old) old.parentNode.removeChild(old);
-      view.insertBefore(box, view.firstChild);
+      // The timer stays: if anything below fails, the card still shows.
+      if (!cover || !view.isConnected || (done && !(shop && old))) { showNow(); return; }
+      var box = document.createElement('div');
+      box.className = 'cover-video' + (shop ? ' cover-video--shop' : '');
+      if (old) old.parentNode.replaceChild(box, old); else view.insertBefore(box, view.firstChild);
+      playCover(box, cover, name);
       showNow();
-
-      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      var wanted = !reduce;
-      var inView = true;
-      function setButton() {
-        var playing = !video.paused;
-        icon.setAttribute('d', playing ? PAUSE_ICON : PLAY_ICON);
-        button.setAttribute('aria-label', (playing ? 'Pause video' : 'Play video'));
-      }
-      function update() {
-        if (wanted && inView && !document.hidden) {
-          var p = video.play();
-          if (p && p.catch) p.catch(function () { wanted = false; setButton(); });
-        } else {
-          video.pause();
-        }
-      }
-      video.addEventListener('play', setButton);
-      video.addEventListener('pause', setButton);
-      button.addEventListener('click', function () { wanted = video.paused; update(); });
-      document.addEventListener('visibilitychange', update);
-      if ('IntersectionObserver' in window) {
-        new IntersectionObserver(function (entries) {
-          inView = entries[0].intersectionRatio >= 0.5;
-          update();
-        }, { threshold: [0, 0.5, 1] }).observe(box);
-      }
-      setButton();
-      update();
     });
+  }
+  // A pro's page: `videos` is { rows (once in), asked }.
+  function placeCoverVideo(videos, view, name) {
+    var cover = coverOf(videos.rows);
+    if (videos.rows !== undefined && !cover) return;
+    var box = document.createElement('div');
+    box.className = 'cover-video' + (cover ? '' : ' is-coming');
+    view.insertBefore(box, view.firstChild);
+    view.classList.add('has-cover');
+    if (cover) { playCover(box, cover, name); return; }
+    // Its place stays as it is if there is none after all: nothing moves.
+    videos.asked.then(function (rows) {
+      var late = coverOf(rows);
+      if (!late || !box.isConnected) return;
+      box.classList.remove('is-coming');
+      playCover(box, late, name);
+    });
+  }
+  function playCover(box, cover, name) {
+    var at = SUPABASE_URL + '/storage/v1/object/public/pro-videos/';
+    var video = document.createElement('video');
+    video.muted = true;
+    video.defaultMuted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('preload', 'metadata');
+    video.setAttribute('disablepictureinpicture', '');
+    video.setAttribute('disableremoteplayback', '');
+    video.setAttribute('aria-label', 'Short silent video from ' + name);
+    video.poster = at + cover.poster_path;
+    video.src = at + cover.video_path;
+    var button = document.createElement('button');
+    button.type = 'button';
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    var icon = document.createElementNS(ns, 'path');
+    svg.appendChild(icon);
+    button.appendChild(svg);
+    box.appendChild(video);
+    box.appendChild(button);
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var wanted = !reduce;
+    var inView = true;
+    function setButton() {
+      var playing = !video.paused;
+      icon.setAttribute('d', playing ? PAUSE_ICON : PLAY_ICON);
+      button.setAttribute('aria-label', (playing ? 'Pause video' : 'Play video'));
+    }
+    function update() {
+      // The page was drawn again (a fresh read): this one is gone.
+      if (!box.isConnected) { document.removeEventListener('visibilitychange', update); video.pause(); return; }
+      if (wanted && inView && !document.hidden) {
+        var p = video.play();
+        if (p && p.catch) p.catch(function () { wanted = false; setButton(); });
+      } else {
+        video.pause();
+      }
+    }
+    video.addEventListener('play', setButton);
+    video.addEventListener('pause', setButton);
+    button.addEventListener('click', function () { wanted = video.paused; update(); });
+    document.addEventListener('visibilitychange', update);
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) {
+        inView = entries[0].intersectionRatio >= 0.5;
+        update();
+      }, { threshold: [0, 0.5, 1] }).observe(box);
+    }
+    setButton();
+    update();
   }
 
   function rpc(name, body) {
@@ -1859,9 +1965,9 @@
         || TEST_SHOP_HANDLE.test(shopHandle)) { showGeneric(true); return; }
     var shopOpen = webOpenFor(shopHandle);
     var drawShop = function (shopPage, id) {
-      return shopOpen().then(function (open) {
-        if (!open) { showShop(shopPage, shopHandle, proHandle, id); return; }
-        return Promise.all([webCopy('get_shop_page', shopHandle, shopPage), shopPicsOf(shopPage)]).then(function (r) { showShop(r[0], shopHandle, proHandle, id, true, r[1]); });
+      return readShop(shopPage, shopHandle, proHandle, id, shopOpen).then(function (draw) {
+        draw();
+        keepFresh('shop', function () { return shopAgain(shopHandle, proHandle, id); });
       });
     };
     rpc('get_shop_page', { p_handle: shopHandle }).then(function (shopPage) {
@@ -1880,6 +1986,85 @@
   if (!handle || !HANDLE_PATTERN.test(handle)) { showGeneric(true); return; }
   openHandle(handle);
 
+  // profile.js (the rest of a pro's page), or null when it can't be had: the page then shows the card alone.
+  function profileFile() {
+    return new Promise(function (resolve) {
+      var have = function () { resolve(window.BNSProfile || null); };
+      if (window.BNSProfile || document.readyState !== 'loading') { have(); return; }
+      document.addEventListener('DOMContentLoaded', have);
+      setTimeout(have, PIC_WAIT_MS);
+    });
+  }
+  // Everything a pro's page shows, read at each visit, the same whether web booking is open or not. The first
+  // view waits for the state's answer, the web card and the menu; the rest (profile.js) gets a short moment
+  // more, and what comes later is drawn below.
+  var EXTRA_WAIT_MS = 300;
+  function readPro(card, handle, open) {
+    var display = rpc('get_pro_state_display', { p_handle: handle });
+    var web = webCopy('get_pro_invite_card', handle, card);
+    var asked = open();
+    var videos = {};
+    videos.asked = rpc('public_pro_page_videos', { p_pro: card.id }).then(function (rows) { videos.rows = rows; return rows; });
+    return profileFile().then(function (P) {
+      var data = P && P.read(card, { rpc: rpc, readKey: readKey });
+      var whole = P ? web.then(function (c) { return menuOf(c, P, videos.asked); }) : Promise.resolve(NO_MENU);
+      return Promise.all([display, web, inTime(whole, NO_MENU), asked]).then(function (r) {
+        var all = data ? Promise.all(Object.keys(data.asks).map(function (k) { return data.asks[k]; })) : Promise.resolve();
+        return Promise.race([all, new Promise(function (resolve) { setTimeout(resolve, EXTRA_WAIT_MS); })]).then(function () {
+          return { card: r[1], display: r[0], open: r[3], more: { P: P, data: data, menu: r[2], menuLate: whole, videos: videos }, all: all };
+        });
+      });
+    });
+  }
+  function drawPro(r, handle) { showPro(r.card, handle, r.display, r.open, r.more); }
+  function readShop(shopPage, handle, proHandle, id, open) {
+    return open().then(function (o) {
+      if (!o) return function () { showShop(shopPage, handle, proHandle, id); };
+      return Promise.all([webCopy('get_shop_page', handle, shopPage), shopPicsOf(shopPage)]).then(function (r) { return function (again) { showShop(r[0], handle, proHandle, id, true, r[1], again); }; });
+    });
+  }
+
+  // ---- A page left open is read again (profile.js watch) ----
+  // keepFresh(id, again): again() reads everything and answers a function that draws, or null when anything
+  // couldn't be read (the page then stays as it is). It draws onto a clean copy of the page's own markup.
+  function keepFresh(id, again) {
+    profileFile().then(function (P) {
+      if (!P) return;
+      P.watch(function () { return $(id); }, function () {
+        return again().then(function (draw) {
+          return draw && function () {
+            var next = BLANK[id].cloneNode(true);
+            next.classList.add('pf-still');
+            $(id).parentNode.replaceChild(next, $(id));
+            html.classList.remove('bk-ready');
+            draw(true);
+          };
+        });
+      });
+    });
+  }
+  // The switch, asked again: null when there is no answer.
+  function switchAgain(h) { return LIVE ? rpc('web_booking_open', { p_handle: h }) : Promise.resolve(false); }
+  function proAgain(handle) {
+    return Promise.all([rpc('get_pro_invite_card', { p_handle: handle }), switchAgain(handle)]).then(function (a) {
+      if (!a[0] || !a[0].id || a[1] === null) return null;
+      return readPro(a[0], handle, function () { return Promise.resolve(a[1] === true); }).then(function (r) {
+        return r.all.then(function () {
+          var got = r.more.data.got;
+          if (!r.display || !r.more.menu.rows || r.more.videos.rows === null || ['facts', 'work', 'places', 'hours', 'reviews'].some(function (k) { return got[k] === null; })) return null;
+          r.more.again = true;
+          return function () { drawPro(r, handle); };
+        });
+      });
+    });
+  }
+  function shopAgain(handle, proHandle, id) {
+    return Promise.all([rpc('get_shop_page', { p_handle: handle }), switchAgain(handle)]).then(function (a) {
+      if (!(a[0] && a[0].shop && a[0].shop.id) || a[1] === null) return null;
+      return readShop(a[0], handle, proHandle, id, function () { return Promise.resolve(a[1] === true); });
+    });
+  }
+
   function openHandle(handle) {
   var open = webOpenFor(handle);
   fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_invite_card', {
@@ -1890,20 +2075,10 @@
     .then(function (res) { return res.ok ? res.json() : null; })
     .then(function (card) {
       if (card && card.id) {
-        var menu = open().then(function (o) { return o ? menuOf(card) : null; });
-        return fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_state_display', {
-          method: 'POST',
-          headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ p_handle: handle })
-        })
-          .then(function (res) { return res.ok ? res.json() : null; })
-          .catch(function () { return null; })
-          .then(function (display) {
-            return open().then(function (o) {
-              if (!o) { showPro(card, handle, display); return; }
-              return Promise.all([webCopy('get_pro_invite_card', handle, card), menu]).then(function (r) { showPro(r[0], handle, display, true, r[1]); });
-            });
-          });
+        return readPro(card, handle, open).then(function (r) {
+          drawPro(r, handle);
+          keepFresh('pro', function () { return proAgain(handle); });
+        });
       }
       // No pro: is it a shop's link (119)? While shops are switched off, or
       // before 119 is applied, this answers null or 404, and the page goes
@@ -1917,9 +2092,9 @@
         .catch(function () { return null; }))
         .then(function (shopPage) {
           if (shopPage && shopPage.shop && shopPage.shop.id) {
-            return open().then(function (o) {
-              if (!o) { showShop(shopPage, handle); return; }
-              return Promise.all([webCopy('get_shop_page', handle, shopPage), shopPicsOf(shopPage)]).then(function (r) { showShop(r[0], handle, null, null, true, r[1]); });
+            return readShop(shopPage, handle, null, null, open).then(function (draw) {
+              draw();
+              keepFresh('shop', function () { return shopAgain(handle, null, null); });
             });
           }
           // No pro yet: is the name held on the waitlist? Before 055 is applied

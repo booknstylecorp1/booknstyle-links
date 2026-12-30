@@ -12,6 +12,7 @@ import path from 'node:path';
 export const BOOKING_FILES = [
   'assets/booking/booking.js',
   'assets/booking/pictures.js',
+  'assets/booking/profile.js',
   'assets/booking/visit.js',
   'assets/booking/offer.js',
   'assets/booking/visit-config.js',

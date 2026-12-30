@@ -50,7 +50,8 @@
   // full-page check comes back there) and for a reload.
   var PAYING_KEY = 'bns-web-paying';
   var DAYS_SHOWN = 21;
-  var MAX_DAYS = 62; // 076's limit, the same as the app
+  var MAX_DAYS = 62; // a shop's page; one read of what is taken is a day at a time, so a pro's goes on
+  var MORE_DAYS = 31; // each "Later dates" after that, a month at a time with no end, as the app's calendar
   // A web deposit booking can need three checks in a row (the card setup, the
   // deposit on the seller's account, the fee); waiting on "processing" is
   // counted on its own.
@@ -1689,12 +1690,16 @@
     function drawRest() {
       if (isShop || !page.addService || !list) return;
       var have = {};
+      var drawn = {};
       Array.prototype.forEach.call(list.children, function (li) {
+        // The page drew the whole menu, each row with its service's id.
+        if (li.getAttribute('data-svc')) { drawn[li.getAttribute('data-svc')] = true; return; }
         var n = li.querySelector('.svc-name');
         var nm = n && n.firstChild ? n.firstChild.textContent : '';
         have[nm + '|' + li.getAttribute('data-cents')] = (have[nm + '|' + li.getAttribute('data-cents')] || 0) + 1;
       });
       (B.ctx.services || []).forEach(function (s) {
+        if (drawn[s.id]) return;
         var k = s.name + '|' + (Number(s.price_cents) || 0);
         if (have[k]) { have[k] -= 1; return; }
         // Left out of the first view on purpose (medical and skin services).
@@ -1714,10 +1719,10 @@
           var nameNode = li.querySelector('.svc-name');
           var nm = nameNode && nameNode.firstChild ? String(nameNode.firstChild.textContent) : '';
           var key = li.getAttribute('data-svc');
-          var s = key && B.hidden[key] ? null : (key && services.filter(function (x) { return x.key === key; })[0]) || (byName[nm] && byName[nm].shift());
+          var s = key && B.hidden[key] ? null : (key && services.filter(function (x) { return x.key === key; })[0]) || (!(key && !isShop) && byName[nm] && byName[nm].shift());
           if (!s) {
             // A service the server would refuse: never shown, never tapped.
-            if ((key && B.hidden[key]) || B.hiddenNames[nm]) { li.hidden = true; li.setAttribute('aria-hidden', 'true'); var off = nameNode; if (off) { off.removeAttribute('tabindex'); off.removeAttribute('role'); } }
+            if ((key && (B.hidden[key] || !isShop)) || B.hiddenNames[nm]) { li.hidden = true; li.setAttribute('aria-hidden', 'true'); var off = nameNode; if (off) { off.removeAttribute('tabindex'); off.removeAttribute('role'); } }
             return;
           }
           li.classList.add('bk-svc');
@@ -1839,8 +1844,15 @@
       clear(box);
       box.appendChild(placeholderTimes());
       return proZoneAndWeek().then(function () {
-        B.days = buildDays();
         var wanted = B.restore && B.restore.day;
+        // A day kept from before a reload can be past the first days: as far as it takes.
+        if (wanted) {
+          var w = String(wanted).split('-');
+          var now = isShop ? new Date() : C.pickerDateOf(C.civilDateIn(new Date(), zone));
+          var away = Math.round((Date.UTC(w[0], w[1] - 1, w[2]) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+          while (away >= B.daysShown && B.daysShown < (isShop ? MAX_DAYS : 800)) B.daysShown = laterDays();
+        }
+        B.days = buildDays();
         var first = -1;
         for (var i = 0; i < B.days.length; i++) {
           if (wanted && B.days[i].key === wanted) { first = i; break; }
@@ -1857,6 +1869,7 @@
         box.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { loadDays(box); } } }));
       });
     }
+    function laterDays() { return B.daysShown < MAX_DAYS ? MAX_DAYS : B.daysShown + MORE_DAYS; }
     function buildDays() {
       var out = [];
       if (isShop) {
@@ -1867,7 +1880,7 @@
         return out;
       }
       var today = C.civilDateIn(new Date(), zone);
-      for (var i = 0; i < Math.min(B.daysShown, MAX_DAYS); i++) {
+      for (var i = 0; i < B.daysShown; i++) {
         var date = new Date(today.year, today.month - 1, today.day + i);
         var civil = C.civilDateOf(date);
         out.push({ civil: civil, date: date, open: C.isDayOpen(week, date), key: civil.year + '-' + civil.month + '-' + civil.day });
@@ -1894,7 +1907,8 @@
     }
     var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    function drawTimes(box) {
+    // later: the first of the days just added, in view in the strip with the keyboard on it.
+    function drawTimes(box, later) {
       clear(box);
       if (B.timesNotice) { box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: typeof B.timesNotice === 'string' ? words(B.timesNotice) : wordsFor(B.timesNotice) })); B.timesNotice = null; }
       if (B.places.length > 1) box.appendChild(placePicker(box));
@@ -1908,8 +1922,8 @@
         b.addEventListener('click', function () { B.autoDay = false; B.dayIndex = i; B.slot = null; hideAfterTimes(); remember(); drawTimes(box); });
         strip.appendChild(b);
       });
-      if (B.daysShown < MAX_DAYS) {
-        strip.appendChild(el('button', { type: 'button', class: 'bk-day bk-more', text: 'Later dates', on: { click: function () { B.daysShown = MAX_DAYS; B.days = buildDays(); drawTimes(box); } } }));
+      if (!isShop || B.daysShown < MAX_DAYS) {
+        strip.appendChild(el('button', { type: 'button', class: 'bk-day bk-more', text: 'Later dates', on: { click: function () { var from = B.days.length; B.daysShown = laterDays(); B.days = buildDays(); drawTimes(box, from); } } }));
       }
       box.appendChild(strip);
       var note = isShop ? C.zoneNote(shopPage.shop.time_zone) : C.zoneNote(zone);
@@ -1918,7 +1932,7 @@
       box.appendChild(grid);
       grid.appendChild(placeholderTimes());
       var sel = B.days[B.dayIndex];
-      if (sel) setTimeout(function () { var d = strip.children[B.dayIndex]; if (d) strip.scrollLeft = d.offsetLeft - strip.offsetLeft - (strip.clientWidth - d.offsetWidth) / 2; }, 0); // the strip only: the page never moves
+      if (sel) setTimeout(function () { var d = strip.children[later || B.dayIndex]; if (d && later) d.focus({ preventScroll: true }); if (d) strip.scrollLeft = d.offsetLeft - strip.offsetLeft - (strip.clientWidth - d.offsetWidth) / 2; }, 0); // the strip only: the page never moves
       if (!sel || !sel.open) { clear(grid); grid.appendChild(el('p', { class: 'bk-help', text: 'Closed this day. Please pick another day.' })); return; }
       openTimesFor(sel).then(function (slots) {
         clear(grid);
@@ -2252,7 +2266,9 @@
       row('When', whenText());
       var place = isShop ? null : B.place;
       var area = isShop ? [shopPage.shop.city, shopPage.shop.state].filter(Boolean).join(', ') : (place && place.area) || '';
-      if (area) row('Where', area, 'The full address shows once you book.');
+      // A place whose address is public on the page says it here too (index.html streetOf).
+      var street = (page.streetOf && page.streetOf(place && place.id)) || '';
+      if (street) row('Where', street); else if (area) row('Where', area, 'The full address shows once you book.');
       top.appendChild(sum);
       top.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
 
