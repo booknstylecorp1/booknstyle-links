@@ -28,7 +28,7 @@
 .bk-more { min-width: 92px; font-size: 13px; color: var(--champ-l); }
 
 /* The times */
-.bk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 10px; }
+.bk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(92px, 5.75em)), 1fr)); gap: 8px; margin-top: 10px; }
 .bk-time, .bk-pro {
   min-height: 44px; padding: 8px 10px; border: 0; border-radius: 999px; cursor: pointer;
   background: rgba(245, 244, 238, .03); box-shadow: inset 0 0 0 1px var(--line); color: var(--text);
@@ -47,7 +47,8 @@
 /* The panel after a time: details, review, booked */
 .bk-panel { margin-top: 26px; }
 .bk-box { margin-top: 18px; padding: 22px 18px; border-radius: 22px; background: rgba(10, 11, 17, .32); border: 1px solid var(--line-soft); animation: bk-in .5s var(--ease-out) both; }
-.bk-h { margin: 0 0 6px; font: 400 26px/1.15 var(--serif); letter-spacing: -.01em; }
+.bk-h { margin: 0 0 6px; font: 400 26px/1.15 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bk-h + .bk-note { margin-top: 14px; }
 .bk-h:focus { outline: none; }
 .bk-h3 { margin: 22px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--champ-l); }
 .bk-h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
@@ -62,7 +63,7 @@
   border: 1px solid var(--field-line); background: var(--field); color: var(--text);
   font: 400 16px/1.4 var(--sans); -webkit-appearance: none; appearance: none;
 }
-select.bk-input { background-image: linear-gradient(45deg, transparent 50%, var(--champ-l) 50%), linear-gradient(135deg, var(--champ-l) 50%, transparent 50%); background-position: calc(100% - 20px) 22px, calc(100% - 15px) 22px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 40px; }
+select.bk-input { text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 50%, var(--champ-l) 50%), linear-gradient(135deg, var(--champ-l) 50%, transparent 50%); background-position: calc(100% - 20px) 22px, calc(100% - 15px) 22px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 40px; }
 textarea.bk-input { resize: vertical; }
 .bk-input:focus { outline: none; border-color: var(--champ-l); box-shadow: 0 0 0 3px rgba(223, 185, 144, .18); }
 .bk-code { font-size: 26px; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; padding-left: calc(16px + .5em); }
@@ -70,8 +71,8 @@ textarea.bk-input { resize: vertical; }
 .bk-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .bk-link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--champ-l); font: 600 14px var(--sans); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .bk-link:disabled { color: var(--text-3); cursor: default; text-decoration: none; }
-.bk-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (max-width: 359px) { .bk-row2 { grid-template-columns: 1fr; gap: 0; } .bk-box { padding: 20px 14px; } }
+.bk-row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr)); gap: 0 10px; }
+@media (max-width: 359px) { .bk-box { padding: 20px 14px; } }
 
 /* Checkboxes and choices: the whole row is the target (44 points and up) */
 .bk-check, .bk-radio { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; min-height: 44px; cursor: pointer; font-size: 15px; color: var(--text-2); }
@@ -85,6 +86,14 @@ textarea.bk-input { resize: vertical; }
 .bk-sum, .bk-money { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 14px 0 0; font-size: 15px; }
 .bk-sum dt, .bk-money dt { color: var(--text-3); }
 .bk-sum dd, .bk-money dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+/* Large text: each value goes under its label, so a day or a name is never cut in two */
+.bk-sum { container-type: inline-size; }
+@container (max-width: 13em) {
+  .bk-sum dt, .bk-sum dd { grid-column: 1 / -1; }
+  .bk-sum dt:not(:first-child) { margin-top: 6px; }
+  .bk-sum dt:empty { display: none; }
+  .bk-sum dd { text-align: left; }
+}
 .bk-sum dd .bk-help { margin-top: 2px; }
 .bk-money { padding-top: 14px; border-top: 1px solid var(--line-soft); grid-template-columns: minmax(0, 1fr) auto; }
 /* Amounts never break inside a number; the label wraps instead. */
@@ -121,7 +130,7 @@ textarea.bk-input { resize: vertical; }
   -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
 }
 .bk-pill img { width: 22px; height: auto; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .45)); }
-.bk-pill span { font-size: 11px; font-weight: 600; letter-spacing: .28em; margin-right: -.28em; text-transform: uppercase; color: var(--text); }
+.bk-pill span { min-width: 0; overflow-wrap: anywhere; font-size: 11px; font-weight: 600; letter-spacing: .28em; margin-right: -.28em; text-transform: uppercase; color: var(--text); }
 /* "This email", shown under the line (item 2) */
 .bk-app-email { display: inline-block; max-width: 100%; margin: 12px 0 0; padding: 6px 14px; border-radius: 999px; background: rgba(10, 11, 17, .45); box-shadow: inset 0 0 0 1px var(--line-soft); font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 /* What only the app does (item 3): a quiet list, never a second button */
@@ -142,6 +151,10 @@ textarea.bk-input { resize: vertical; }
 @media (min-width: 560px) {
   .bk-box { padding: 26px 24px; }
 }
+
+/* Links in the small print under a form */
+.bk-consent-line a, .bk-help a { color: var(--champ-l); text-underline-offset: 3px; }
+.bk-gap { margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
   .bk-times, .bk-box { animation: none; }
   .bk-day, .bk-time, .bk-pro, .bk-svc { transition: none; }
@@ -172,8 +185,8 @@ textarea.bk-input { resize: vertical; }
 /* The money, as the app's Summary: the total first where the law asks for it */
 .bk-money .bk-grand { font-weight: 600; color: var(--text); font-size: 17px; }
 .bk-money dd.bk-grand { color: var(--champ-l); }
-.bk-fee-label { display: inline-flex; align-items: center; gap: 2px; margin: -12px 0; white-space: nowrap; }
-.bk-i { width: 44px; height: 44px; margin: 0 0 0 -8px; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: italic 500 13px/1 var(--serif); color: var(--champ-l); position: relative; }
+.bk-fee-label { display: inline-flex; align-items: center; gap: 2px; margin: -12px 0; min-width: 0; max-width: 100%; }
+.bk-i { flex: none; width: 44px; height: 44px; margin: 0 0 0 -8px; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: italic 500 13px/1 var(--serif); color: var(--champ-l); position: relative; }
 .bk-i::before { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--champ-l); }
 .bk-fee-info { padding: 12px 14px; border-radius: 14px; background: rgba(200, 149, 106, .08); color: var(--text-2); }
 .bk-check a { color: var(--champ-l); text-underline-offset: 3px; }
@@ -190,5 +203,5 @@ a.bk-link { display: inline-flex; align-items: center; }
 .services > li.bk-svc[aria-expanded="true"], .bk-svc[aria-expanded="true"] { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; border-radius: 16px; }
 
 /* Who is booking, and Not you?, on one even line */
-.bk-who { display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px; }
+.bk-who { display: flex; flex-wrap: wrap; align-items: center; column-gap: 9px; }
 .center > .bk-who { justify-content: center; }

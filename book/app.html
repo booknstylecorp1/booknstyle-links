@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-va49xR0L/ifdAyIGfGXYVHrF/Yhu0lAbH8lWfud4ekk='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-yHPmGwC/h4Wsfl4b8D4XSzhU1H4ZD7E+0LgFfgMsyak='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -47,7 +47,7 @@
   on page load, so an email scanner that opens links can't use it up.
 
   Nov 22 2026 (reset link direct open, fix/reset-link-direct):
-  - The policy above lists the pinned supabase-js address in script-src and
+  - The policy above lets this site's own files in (the pinned supabase-js) and
     BookNStyle's Supabase in connect-src. Without them (the Oct 30 policies
     were written by hash only) the browser blocked both and the form could
     only ever say "Couldn't reach BookNStyle".
@@ -495,7 +495,7 @@
     var SUPABASE_URL = 'https://ebrxekhmlxlccuvcwiwb.supabase.co';
     // Supabase's PUBLIC publishable key, the same one in the app and /pro/app.js.
     var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Vc4MPxSdXx1FmL3562bLUQ_A_KwQeVe';
-    var SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js';
+    var SUPABASE_JS = '/assets/vendor/supabase-2.105.3.js';
     var SUPABASE_JS_HASH = 'sha384-wUhGjm8yom7j8IkWM5ZzIdOO/62dez3WNulthrcTYBqGaTi9lWhKKCnVtcxT2CEI';
     // The app's own forgot-password call uses this address (forgot-password.tsx),
     // already on Supabase's allowed list.

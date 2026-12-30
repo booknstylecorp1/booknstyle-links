@@ -142,6 +142,14 @@
     shop_card_refused: "This shop couldn't accept that card. Please try another card.",
     needs_bank_check: 'Your bank needs to confirm this payment. Please try again.',
     bank_check_failed: "Your bank didn't confirm this payment. You haven't been charged. Please try again.",
+    // A payment our server says never started, once its time is let go.
+    not_started: "Your payment didn't start, so nothing was charged. Please book again.",
+    // The sign-in ended while a payment was under way: asked again before anything can be booked.
+    sign_in_to_settle: "We're checking your payment. Sign in again to see your booking.",
+    terms_changed: 'Our Terms were just updated. Please reload this page and try again.',
+    // A new card for a booking: nothing is paid there, so never a word about a payment.
+    card_check_failed: "Your bank didn't confirm this card, so it wasn't saved. Please try again or use another card.",
+    card_checking: "We're still saving your card. Reload this page in a moment to see which card this booking has.",
     bank_check_cancelled: "Payment cancelled, so this booking isn't confirmed. Any hold on your card for it is let go.",
     card_incomplete: 'Please finish your card details.',
     released: 'That time was released before your payment finished. Please book again.',
@@ -200,13 +208,18 @@
   };
   // Refusals whose way on is the app: a "Get the app" link shows under them.
   var IN_THE_APP = { finish_in_app: 1, deposit_in_app: 1, service_in_app: 1, book_in_app: 1, tax_in_app: 1, booking_consent_required: 1, web_booking_off: 1, not_enabled: 1 };
-  // Answers that are a plain no before anything reached the card: the time
-  // can be let go at once. Anything else (no answer, a server fault) is asked
-  // of the server again first.
+  // The server's answers to 'pay' itself that are a plain no before anything
+  // reached the card (web-booking-pay, web_service_problem 378). They count
+  // only as the answer to that one request: the same code from a later
+  // question ('resume') says nothing about the payment already sent. A
+  // sign-in that ended is never here (outcomeOf).
   var NO_CHARGE = {
     bot_check: 1, too_many: 1, rate_limited: 1, bad_request: 1, time_passed: 1, not_web_booking: 1, state_closed: 1,
-    amount_changed: 1, tax_changed: 1, tax_in_app: 1, seller_not_ready: 1, card_not_yours: 1, card_incomplete: 1, forbidden: 1, not_found: 1, not_started: 1, signed_out: 1
+    amount_changed: 1, tax_changed: 1, tax_in_app: 1, seller_not_ready: 1, card_not_yours: 1, card_incomplete: 1, not_found: 1, not_started: 1,
+    pro_not_open: 1, service_in_app: 1, bad_place: 1, not_bookable: 1, web_booking_off: 1, deposit_in_app: 1, pro_away: 1, cards_off: 1,
+    state_unknown: 1, state_coming_soon: 1, category_hidden: 1, credential_pending: 1
   };
+  function refused(res) { return !!res && res.status >= 400 && res.status < 500; }
   function words(code) { return ERROR_WORDS[code] || ERROR_WORDS.generic; }
   // A refusal this page has no words for yet: the server's own sentence, which
   // is written for clients (the same one the app shows), else the plain words.
@@ -215,6 +228,13 @@
     if (ERROR_WORDS[code] && code !== 'generic' && code !== 'booking_refused') return ERROR_WORDS[code];
     var m = res && res.data && res.data.message;
     return typeof m === 'string' && m.trim().length > 7 && m.length <= 300 ? m.trim() : words(code);
+  }
+  // The app's own steps (reschedule-booking, create-support-ticket) answer a
+  // refusal with a sentence for the client in `error`: that sentence, or ''.
+  function sentenceOf(res) {
+    var d = (refused(res) && res.data) || {};
+    var m = [d.message, d.error].filter(function (x) { return typeof x === 'string' && /\S\s+\S/.test(x) && x.trim().length > 7 && x.length <= 300; })[0];
+    return m ? m.trim() : '';
   }
   // The reply's code: our functions' own code, the database's hint (P0001),
   // or the HTTP status.
@@ -240,7 +260,11 @@
   function freshId(s) { return s ? String(s.user_id || s.email || '') : ''; }
   // True only for a sign-in made by code in this tab (this visit).
   function sessionIsFresh() { return !!(session && freshId(session) && readJson('session', FRESH_KEY) === freshId(session)); }
+  var lastEmail = '';     // whose sign-in just ended, to fill in the email step
+  var passwordOff = false; // this code turned off an old password nobody had proven (web-signin-code)
   function setSession(s) {
+    if (session && session.email) lastEmail = session.email;
+    if (!s) passwordOff = false;
     session = s && s.access_token ? {
       access_token: s.access_token,
       refresh_token: s.refresh_token || null,
@@ -258,14 +282,15 @@
     return refreshIfNeeded().then(function (s) {
       var token = s && s.access_token;
       setSession(null);
+      lastEmail = '';
       if (!token) return;
       return fetch(SUPABASE_URL + '/auth/v1/logout?scope=local', {
         method: 'POST', keepalive: true,
         headers: { apikey: KEY, Authorization: 'Bearer ' + token }
       }).then(function () {}, function () {});
-    }, function () { setSession(null); });
+    }, function () { setSession(null); lastEmail = ''; });
   }
-  // "Booking as rae@example.com · Not you?"
+  // "Booking as rae@example.com  Not you?"
   function whoLine(lead, onOut) {
     var email = session && session.email;
     var out = el('button', { type: 'button', class: 'bk-link bk-notyou', text: 'Not you?' });
@@ -273,32 +298,49 @@
       out.disabled = true;
       signOut().then(onOut);
     });
-    return el('p', { class: 'bk-who' }, [el('span', {}, [lead + ' ', email ? el('strong', { text: email }) : 'this saved sign-in']), el('span', { text: ' \u00b7 ' }), out]);
+    var line = el('p', { class: 'bk-who' }, [el('span', {}, [lead + ' ', email ? el('strong', { text: email }) : 'this saved sign-in']), out]);
+    if (!passwordOff) return line;
+    var both = document.createDocumentFragment();
+    both.appendChild(line);
+    both.appendChild(el('p', { class: 'bk-note bk-password-off', text: 'To keep your account safe, we turned off its old password. To use a password in the app, tap Forgot password? there.' }));
+    return both;
   }
   if (session) C.configureWebSupabase({ token: session.access_token });
 
+  // One refresh at a time. Only the server's own no ends the sign-in: with no
+  // answer (offline, a server fault) it stays, and the call itself says so.
+  var refreshing = null;
   function refreshIfNeeded() {
     if (!session) return Promise.resolve(null);
     if (session.expires_at - 60 > Date.now() / 1000) return Promise.resolve(session);
     if (!session.refresh_token) { setSession(null); return Promise.resolve(null); }
-    return fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+    if (refreshing) return refreshing;
+    refreshing = fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
       method: 'POST',
       headers: { apikey: KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: session.refresh_token })
-    }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (s) {
-      if (s && s.access_token) { setSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_in: s.expires_in, expires_at: s.expires_at, user: s.user, email: session.email }); return session; }
+    }).then(function (r) {
+      if (!r.ok) return r.status >= 500 || r.status === 429 ? 'wait' : null;
+      return r.json();
+    }).catch(function () { return 'wait'; }).then(function (s) {
+      refreshing = null;
+      if (s === 'wait') return session;
+      if (s && s.access_token) { setSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_in: s.expires_in, expires_at: s.expires_at, user: s.user, email: session && session.email }); return session; }
       setSession(null);
       return null;
     });
+    return refreshing;
   }
 
   // ---------------------------------------------------------------------
   // The server (one place, so the contract can't drift)
   // ---------------------------------------------------------------------
+  // opts.auth: the client's sign-in is needed. opts.known: sent when there is
+  // one, but anyone may ask, so an ended sign-in never stops the question.
   function call(name, body, opts) {
     opts = opts || {};
     var go = function () {
-      var token = opts.auth && session ? session.access_token : KEY;
+      var token = (opts.auth || opts.known) && session ? session.access_token : KEY;
       return fetch(FN + name, {
         method: 'POST',
         headers: { apikey: KEY, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -311,10 +353,11 @@
         });
       }, function () { return { ok: false, status: 0, data: null }; });
     };
-    return (opts.auth ? refreshIfNeeded() : Promise.resolve(null)).then(function () {
+    return (opts.auth || opts.known ? refreshIfNeeded() : Promise.resolve(null)).then(function () {
       if (opts.auth && !session) return { ok: false, status: 401, data: { code: 'signed_out' } };
       return go().then(function (res) {
         if (res.status === 401 && opts.auth) setSession(null);
+        if (res.status === 401 && opts.known && session) { setSession(null); return go(); }
         return res;
       });
     });
@@ -336,7 +379,7 @@
   var API = {
     handle: '', // the page's handle, for the counts
     // web-booking-read: the page's reads
-    context: function (q) { q = q || {}; return call('web-booking-read', { action: 'context', handle: q.handle || null, shop_handle: q.shopHandle || null, pro_handle: q.proHandle || null }, { auth: !!session }); },
+    context: function (q) { q = q || {}; return call('web-booking-read', { action: 'context', handle: q.handle || null, shop_handle: q.shopHandle || null, pro_handle: q.proHandle || null }, { known: true }); },
     me: function (q) {
       if (q.offer) q = { handle: null, offer: q.offer };
       // Saved typed cards come from the web payment function (server change 4).
@@ -553,6 +596,7 @@
         s.email = email;
         setSession(s);
         writeJson('session', FRESH_KEY, freshId(session));
+        passwordOff = s.password_off === true;
         clearInterval(resendTimer);
         opts.onSignedIn({ email: email, newAccount: !!(res.data.new_account || s.needs_details) });
       });
@@ -595,6 +639,24 @@
   // The Terms date a booking and a new account record: the server's, else the app's as built in.
   var termsVersion = C.LEGAL_LAST_UPDATED;
   function setTerms(ctx) { if (ctx && typeof ctx.terms_version === 'string' && ctx.terms_version) termsVersion = ctx.terms_version; }
+  var TERMS_URL = 'https://legal.booknstyle.com/terms/';
+  var PRIVACY_URL = 'https://legal.booknstyle.com/privacy/';
+  // What a new account agrees to (the server records the Terms date with it).
+  var NEW_CLIENT_TERMS = 'By continuing, you agree to the BookNStyle Terms, which include an arbitration agreement, and confirm you have read the Privacy Policy.';
+  // Text with some of its words as links, the words unchanged.
+  function linkWords(node, text, links) {
+    clear(node);
+    var rest = String(text);
+    Object.keys(links).forEach(function (w) {
+      var at = rest.lastIndexOf(w);
+      if (at < 0) return;
+      node.appendChild(document.createTextNode(rest.slice(0, at)));
+      node.appendChild(el('a', { href: links[w], target: '_blank', rel: 'noopener', text: w }));
+      rest = rest.slice(at + w.length);
+    });
+    node.appendChild(document.createTextNode(rest));
+    return node;
+  }
   function newClientCard(container, onDone) {
     var box = clear(container);
     var first = el('input', { id: 'bk-first', class: 'bk-input', autocomplete: 'given-name', required: true });
@@ -612,7 +674,8 @@
     ]));
     box.appendChild(el('label', { class: 'bk-label', for: 'bk-state', text: 'State you live in' }));
     box.appendChild(state);
-    box.appendChild(el('label', { class: 'bk-check', for: 'bk-age' }, [age, el('span', {}, [el('strong', { text: C.AGE_LABEL }), el('span', { class: 'bk-help', text: C.AGE_HELPER })])]));
+    box.appendChild(el('label', { class: 'bk-check', for: 'bk-age' }, [age, el('span', {}, [el('strong', { text: C.AGE_LABEL }), linkWords(el('span', { class: 'bk-help' }), C.AGE_HELPER, { 'Terms of Service': TERMS_URL })])]));
+    box.appendChild(linkWords(el('p', { class: 'bk-consent-line bk-terms-line' }), NEW_CLIENT_TERMS, { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL }));
     box.appendChild(err);
     box.appendChild(btn);
     btn.addEventListener('click', function () {
@@ -625,7 +688,8 @@
       API.saveProfile({ first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: true, terms_version: termsVersion }).then(function (res) {
         btn.disabled = false;
         btn.textContent = 'Continue';
-        if (!res.ok) { err.textContent = wordsFor(res); err.hidden = false; return; }
+        // The sign-in ended here: onDone asks for the email again.
+        if (!res.ok && !(codeOf(res) === 'signed_out' && !session)) { err.textContent = codeOf(res) === 'policy_ack_invalid' ? words('terms_changed') : wordsFor(res); err.hidden = false; return; }
         onDone();
       });
     });
@@ -696,9 +760,10 @@
   // check runs on the seller's account. The answer is the server's, never a
   // guess from Stripe.js:
   //   { status: 'confirmed' | 'saved' | 'processing' | 'declined' | 'closed', code }
-  //   { status: 'error', code, definite }  (definite: a plain no before any charge)
+  //   { status: 'error', code, res, definite }  (definite: 'pay' itself was refused before any charge)
   //   { status: 'unknown' }                 (the page gave up asking; the server finishes it)
   // opts.resume: the server step after a check (default: the booking's 'resume').
+  // opts.first: `first` is the answer to the request that starts the payment.
   function finishPayment(ctx, appointmentId, first, opts) {
     opts = opts || {};
     var resume = opts.resume || API.confirm;
@@ -710,7 +775,7 @@
       var d = res && res.data;
       if (!res || !res.ok || !d) {
         var code = codeOf(res);
-        return Promise.resolve({ status: 'error', code: code, definite: !!NO_CHARGE[code] });
+        return Promise.resolve({ status: 'error', code: code, res: res, definite: !!opts.first && res === first && refused(res) && !!NO_CHARGE[code] });
       }
       var bankCheck = d.status === 'needs_bank_check' || d.status === 'requires_action';
       if (bankCheck) {
@@ -742,32 +807,69 @@
   }
 
   // A payment step's answer, turned into what the page does next:
-  //   booked, settling (the money is still moving), fail (a plain no before any
-  //   charge: let the time go, say why), gone (the server closed it), checking
-  //   (nobody knows yet: hands off the time, offer to ask again).
+  //   booked, settling (the money is still moving),
+  //   fail (the server's own no: let the time go, say why. sure: that no alone
+  //     says nothing was charged; without it only a release the server confirms does),
+  //   gone (the server closed it), checking (nobody knows yet: hands off the
+  //   time, offer to ask again), signin (the same, and the sign-in ended, or it
+  //   is another account's: only the client who booked can ask).
   function outcomeOf(ctx, id, out, asked) {
     if (out.status === 'confirmed') return Promise.resolve({ kind: 'booked' });
     if (out.status === 'processing') return Promise.resolve({ kind: 'settling' });
-    if (out.status === 'declined') return Promise.resolve({ kind: 'fail', code: out.code || 'declined' });
-    if (out.status === 'closed') return Promise.resolve({ kind: 'gone', code: out.code === 'expired_refunded' ? 'expired_refunded' : 'released' });
-    if (out.status === 'error' && out.definite) return Promise.resolve({ kind: 'fail', code: out.code });
+    if (out.status === 'declined') return Promise.resolve({ kind: 'fail', code: out.code || 'declined', sure: true });
+    if (out.status === 'closed') return Promise.resolve({ kind: 'gone', code: closedCode(out.code) });
+    if (out.status === 'error' && (out.code === 'signed_out' || out.code === 'forbidden')) return Promise.resolve({ kind: 'signin', code: out.code });
+    if (out.status === 'error' && out.definite) return Promise.resolve({ kind: 'fail', code: out.code, res: out.res, sure: true });
     // No answer, a server fault, or "already paid": where does it stand?
-    if (out.status === 'error' && !asked) return settleAgain(ctx, id);
+    if (out.status === 'error' && !asked) {
+      return settleAgain(ctx, id).then(function (r) {
+        // It never started: the first refusal is the reason, when it gave one.
+        if (r.kind === 'fail' && r.code === 'not_started' && refused(out.res) && !/^(in_progress|already_paid|not_open)$/.test(out.code) && (ERROR_WORDS[out.code] || sentenceOf(out.res))) { r.code = out.code; r.res = out.res; }
+        return r;
+      });
+    }
+    if (out.status === 'error' && out.code === 'not_started' && refused(out.res)) return Promise.resolve({ kind: 'fail', code: 'not_started', sure: false });
     return Promise.resolve({ kind: 'checking', code: out.code });
   }
+  function closedCode(code) { return code === 'expired_refunded' ? 'expired_refunded' : 'released'; }
   function settleAgain(ctx, id) {
     return API.confirm(id).then(function (r) { return finishPayment(ctx, id, r); }).then(function (o2) { return outcomeOf(ctx, id, o2, true); });
   }
-  // A plain no: the time goes. The server may find the booking paid after all
-  // (another tab, a bank that answered late): then its answer is the one that counts.
+  // Where a payment stands, with the time let go when the answer is no.
+  function settleNow(ctx, id) {
+    return settleAgain(ctx, id).then(function (r) { return r.kind === 'fail' ? letGo(id, r) : r; })
+      .catch(function () { return { kind: 'checking' }; });
+  }
+  // A no: the time goes. The server may find the booking paid after all
+  // (another tab, a bank that answered late): then its answer is the one that
+  // counts. When it can't say the time was let go, a no that isn't sure on its
+  // own is still being checked, never "nothing was charged".
   function letGo(id, r) {
+    if (r.released) return Promise.resolve(r);
+    var unsure = r.sure ? r : { kind: 'checking' };
     return API.release(id).then(function (res) {
       var d = (res && res.data) || {};
-      if (res && res.ok && d.status === 'confirmed') return { kind: 'booked' };
-      if (res && res.ok && d.status === 'processing') return { kind: 'settling' };
-      if (codeOf(res) === 'in_progress') return { kind: 'checking' };
-      return r;
-    }, function () { return r; });
+      if (res && res.ok) {
+        if (d.status === 'released') { r.released = true; return r; }
+        if (d.status === 'confirmed') return { kind: 'booked' };
+        if (d.status === 'processing') return { kind: 'settling' };
+        if (d.status === 'closed') return { kind: 'gone', code: closedCode(d.code) };
+        return unsure;
+      }
+      var code = codeOf(res);
+      if (code === 'in_progress') return { kind: 'checking' };
+      if (code === 'signed_out' || code === 'forbidden') return { kind: 'signin', code: code };
+      return unsure;
+    }, function () { return unsure; });
+  }
+  // A new card for a booking that wasn't saved: why, never a word about a payment.
+  // `first`: the answer to the request that sent the card.
+  function cardWords(out, first) {
+    if (out.code === 'bank_check_failed' || out.code === 'bank_check_cancelled') return words('card_check_failed');
+    if (out.status === 'declined') return words(out.code || 'declined');
+    // Refused, or never got further than that first request.
+    if (out.status === 'error' && out.res === first) return wordsFor(out.res);
+    return words('card_checking');
   }
   // The service price hold of a booking just made or given a new card, with the
   // bank's check while the client is still here (on the pro's account). Answers
@@ -794,40 +896,60 @@
   }
   // Said on "You're booked" when that hold was refused.
   function holdRefusedNote(id) {
-    return el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: "Your booking is made, but your card couldn't be secured. " }), C.CARD_DECLINED.body + ' ',
+    return el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: 'Your booking is made. ' }), "We couldn't secure the service price on your card. Please update your card to keep your booking. ",
       el('a', { class: 'bk-link', href: '/visit/?b=' + encodeURIComponent(id), text: C.CARD_DECLINED.button })]);
   }
   // The card, the bot check, the web payment function, the bank's checks.
   function payAndSettle(o) {
     var paying = false;
     return o.chooser.token().then(function (card) {
-      if (card.error) return { kind: 'fail', code: card.error.type === 'validation_error' ? 'card_incomplete' : 'declined' };
+      // Nothing was sent to our server yet: a plain no.
+      if (card.error) return { kind: 'fail', code: card.error.type === 'validation_error' ? 'card_incomplete' : 'declined', sure: true };
       return turnstileToken(o.ctx.turnstile_site_key, 'pay').then(function (t) {
         paying = true;
         return API.pay(Object.assign({ appointment_id: o.id, turnstile_token: t, tax_line: true, sales_tax_cents_shown: o.taxCents || 0 }, card));
-      }).then(function (res) { return finishPayment(o.ctx, o.id, res); }).then(function (out) { return outcomeOf(o.ctx, o.id, out, false); });
-    }).catch(function () { return paying ? { kind: 'checking' } : { kind: 'fail', code: 'network' }; });
+      }).then(function (res) { return finishPayment(o.ctx, o.id, res, { first: true }); }).then(function (out) { return outcomeOf(o.ctx, o.id, out, false); });
+    }).catch(function () { return paying ? { kind: 'checking' } : { kind: 'fail', code: 'network', sure: true }; });
   }
-  // The server has this booking and may have its payment: the button stays
-  // off, the words say so, and "Check again" asks. onSettled gets the answer.
-  function checkingNote(ctx, id, code, btn, errNode, onSettled) {
-    btn.disabled = true;
-    btn.textContent = 'Checking your payment';
-    errNode.textContent = words(code === 'bank_check_cancelled' ? 'bank_check_cancelled' : 'checking');
-    errNode.hidden = false;
-    var again = el('button', { type: 'button', class: 'bk-link bk-again', text: 'Check again' });
-    again.addEventListener('click', function () {
-      again.disabled = true;
-      again.textContent = 'Checking';
-      settleAgain(ctx, id).then(function (r) {
-        again.disabled = false;
-        again.textContent = 'Check again';
-        if (r.kind === 'checking') return;
-        if (again.parentNode) again.parentNode.removeChild(again);
-        onSettled(r);
+  // The server has this booking and may have its payment: in place of the
+  // booking steps, so nothing can be booked or paid again until the server has
+  // said how it ended. "Check again" asks; when the sign-in ended, the email
+  // code first, then the same booking is asked about before anything else.
+  // o: { ctx, id, container, siteKey, r (what is known; none: ask now), onSettled(r) }
+  function unsettledCard(o) {
+    var box = o.container;
+    function ask() { return settleNow(o.ctx, o.id).then(got); }
+    function got(r) { if (r.kind === 'checking' || r.kind === 'signin') draw(r); else o.onSettled(r); }
+    function waiting() {
+      clear(box);
+      box.appendChild(el('h2', { class: 'bk-h', text: 'Your payment' }));
+      box.appendChild(el('p', { class: 'bk-lead', role: 'status', text: 'Checking your payment' }));
+      return ask();
+    }
+    function draw(r) {
+      clear(box);
+      if (r.kind === 'signin') {
+        box.appendChild(el('p', { class: 'bk-notice bk-settle', role: 'alert', text: words(r.code === 'forbidden' ? 'forbidden' : 'sign_in_to_settle') }));
+        var inner = el('div');
+        box.appendChild(inner);
+        signInCard({ container: inner, heading: 'Sign in again', siteKey: o.siteKey, saved: { email: r.code === 'forbidden' ? '' : lastEmail }, onSignedIn: waiting });
+        return;
+      }
+      box.appendChild(el('h2', { class: 'bk-h', text: 'Your payment' }));
+      box.appendChild(el('p', { class: 'bk-lead bk-settle', role: 'alert', text: words(r.code === 'bank_check_cancelled' ? 'bank_check_cancelled' : 'checking') }));
+      var again = el('button', { type: 'button', class: 'bk-link bk-again', text: 'Check again' });
+      again.addEventListener('click', function () {
+        again.disabled = true;
+        again.textContent = 'Checking';
+        settleNow(o.ctx, o.id).then(function (r2) {
+          if (r2.kind !== 'checking' || r2.code !== r.code) { got(r2); return; }
+          again.disabled = false;
+          again.textContent = 'Check again';
+        });
       });
-    });
-    errNode.parentNode.insertBefore(again, errNode.nextSibling);
+      box.appendChild(again);
+    }
+    if (o.r) draw(o.r); else waiting();
   }
 
   // ---------------------------------------------------------------------
@@ -960,16 +1082,7 @@
     return { node: node, draw: draw };
   }
   // The checkbox label with "BookNStyle Terms" as a link, the words unchanged.
-  var TERMS_WORDS = 'BookNStyle Terms';
-  function labelWithTerms(node, text) {
-    clear(node);
-    var at = String(text).lastIndexOf(TERMS_WORDS);
-    if (at < 0) { node.textContent = text; return node; }
-    node.appendChild(document.createTextNode(text.slice(0, at)));
-    node.appendChild(el('a', { href: 'https://legal.booknstyle.com/terms/', target: '_blank', rel: 'noopener', text: TERMS_WORDS }));
-    node.appendChild(document.createTextNode(text.slice(at + TERMS_WORDS.length)));
-    return node;
-  }
+  function labelWithTerms(node, text) { return linkWords(node, text, { 'BookNStyle Terms': TERMS_URL }); }
   // "Get the app", quietly, under words that say this one is booked there.
   function appLine() {
     var link = storeLink('service');
@@ -999,7 +1112,7 @@
       var mt = el('dl', { class: 'bk-money' });
       var mrow = function (label, value, cls) { mt.appendChild(el('dt', { class: cls || '', text: label })); mt.appendChild(el('dd', { class: cls || '', text: value })); };
       mrow('Service price', money(b.price_cents));
-      if (tax > 0) mrow(b.sales_tax_label || 'Sales tax', money(tax));
+      if (tax > 0) mrow('Sales tax', money(tax));
       if (b.deposit_cents > 0) mrow('Deposit paid', money(b.deposit_cents));
       if (typeof b.fee_cents === 'number') mrow('Booking fee', b.credit_used ? 'Covered by credit' : money(b.fee_cents));
       box.appendChild(mt);
@@ -1091,6 +1204,8 @@
       });
     });
   }
+  // The app's line names a screen the web does not have (lib/stateRulesCore.ts CONSENT_TAKE_BACK_LINE).
+  var TAKE_BACK_WEB = 'You can take back this OK anytime in the BookNStyle app, under Privacy & security, or by writing to support@booknstyle.com.';
   function intakeForm(form, b, done, state) {
     var box = el('form', { class: 'bk-form', novalidate: true });
     box.appendChild(el('h3', { class: 'bk-h3', text: form.title }));
@@ -1130,7 +1245,7 @@
     var ok = el('input', { type: 'checkbox', id: 'hc-' + form.id.slice(0, 8), class: 'bk-check-input' });
     box.appendChild(el('h4', { class: 'bk-h4', text: C.HEALTH_CONSENT_TITLE }));
     box.appendChild(el('label', { class: 'bk-check', for: 'hc-' + form.id.slice(0, 8) }, [ok, el('span', { text: C.healthConsentText(proName) })]));
-    box.appendChild(el('p', { class: 'bk-help', text: C.CONSENT_TAKE_BACK_LINE }));
+    box.appendChild(el('p', { class: 'bk-help', text: TAKE_BACK_WEB }));
     var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
     var send = el('button', { type: 'submit', class: 'btn btn--gold btn--block', text: 'Send answers' });
     box.appendChild(err);
@@ -1216,12 +1331,12 @@
     el: el, clear: clear, money: money, words: words, codeOf: codeOf, API: API, reveal: reveal, appCard: appCard,
     signInCard: signInCard, newClientCard: newClientCard, cardField: cardField, finishPayment: finishPayment,
     session: function () { return session; }, setSession: setSession, refresh: refreshIfNeeded,
-    signOut: signOut, whoLine: whoLine, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying,
+    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying,
     PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
     readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
-    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, checkingNote: checkingNote,
+    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
     bookingBox: bookingBox, bookingWhen: bookingWhen, calendarLink: calendarLink, agreedPolicy: agreedPolicy, confirmation: confirmation,
-    keepTime: keepTime, intakeForms: intakeForms, appOnlyForms: appOnlyForms, appLine: appLine, IN_THE_APP: IN_THE_APP, NO_CHARGE: NO_CHARGE
+    keepTime: keepTime, intakeForms: intakeForms, appOnlyForms: appOnlyForms, appLine: appLine, IN_THE_APP: IN_THE_APP
   };
 
   // =====================================================================
@@ -1244,6 +1359,7 @@
       idPath: null,         // the ID photo, when the pro asks for one
       ui: null,             // the review card's Book button, its error line and the box
       card: null,           // the Stripe card field
+      unsettled: false,     // a payment whose end nobody knows yet: nothing else can be booked here
       block: null,          // { text, app }: why this client can't book now
       place: null,          // the pro's place this booking is at
       taxSetup: null,       // the pro's NYC sales tax (pro_sales_tax_setup), null for none
@@ -1273,6 +1389,14 @@
     panel.appendChild(reviewBox);
     var anchor = isShop ? document.getElementById('shop-menu') : document.getElementById('services');
     anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+    // While a payment is unsettled, a tap on a service or a time leads to it.
+    function toUnsettled(e) {
+      if (!B.unsettled || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      reveal(panel);
+    }
+    [list, gold].forEach(function (n) { if (n) { n.addEventListener('click', toUnsettled, true); n.addEventListener('keydown', toUnsettled, true); } });
 
     function remember() {
       var keep = {
@@ -1570,7 +1694,7 @@
     var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     function drawTimes(box) {
       clear(box);
-      if (B.timesNotice) { box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: words(B.timesNotice) })); B.timesNotice = null; }
+      if (B.timesNotice) { box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: typeof B.timesNotice === 'string' ? words(B.timesNotice) : wordsFor(B.timesNotice) })); B.timesNotice = null; }
       if (B.places.length > 1) box.appendChild(placePicker(box));
       var strip = el('div', { class: 'bk-days', role: 'listbox', 'aria-label': 'Day' });
       B.days.forEach(function (d, i) {
@@ -2039,7 +2163,7 @@
     }
     // Back to the times, with why, when there is a why.
     function changeTime(code) {
-      B.timesNotice = typeof code === 'string' ? code : null;
+      B.timesNotice = typeof code === 'string' || (code && code.data) ? code : null;
       B.slot = null;
       hideAfterTimes();
       remember();
@@ -2189,13 +2313,19 @@
             if (r2.kind !== 'fail') return next(id, r2);
             unpaid = null;
             rememberPaying(null);
-            show(r2.code);
+            backToReview(function () { show(r2.res || r2.code); });
           });
         }
         unpaid = null;
-        if (r.kind === 'gone') { rememberPaying(null); show(r.code); return; }
-        writeJson('session', CHECKOUT_KEY + ':' + location.pathname, null);
-        checkingNote(B.ctx, id, r.code, B.ui.bookBtn, B.ui.bookErr, function (r2) { next(id, r2); });
+        if (r.kind === 'gone') { rememberPaying(null); backToReview(function () { show(r.code); }); return; }
+        // The choices stay saved, so a reload comes straight back to this question.
+        unsettled(id, r, function (r2) { next(id, r2); });
+      }
+      // The review card is still there, unless the page was asking about the payment meanwhile.
+      function backToReview(then) {
+        if (!reviewBox.hidden) { then(); return; }
+        remember();
+        toReview().then(then);
       }
       // Is the time still open? Read again just before Book.
       openTimesFor(B.days[B.dayIndex]).then(function (slots) {
@@ -2244,15 +2374,16 @@
                 if (taxMoved) B.taxTold[taxKey(f)] = co.sales_tax_cents;
                 return release(id).then(function () { showReview(true, 'amount_changed'); });
               }
-            } else if (!sr.ok && codeOf(sr) !== 'bad_request' && NO_CHARGE[codeOf(sr)]) {
-              return next(id, { kind: 'fail', code: codeOf(sr) });
+            } else if (!sr.ok && refused(sr)) {
+              // Refused before any card: never on to 'pay'.
+              return next(id, codeOf(sr) === 'signed_out' ? { kind: 'signin', code: 'signed_out' } : { kind: 'fail', code: codeOf(sr), res: sr, sure: true });
             }
             unpaid = null; // from here the payment decides, never this page
             return payAndSettle({ ctx: B.ctx, id: id, chooser: chooser, taxCents: taxCents }).then(function (r) { return next(id, r); });
           });
         });
       }, function () { show('times_failed'); }).catch(function () {
-        if (unpaid) { next(unpaid, { kind: 'fail', code: 'network' }); return; }
+        if (unpaid) { next(unpaid, { kind: 'fail', code: 'network', sure: true }); return; }
         show('network');
       });
     }
@@ -2314,35 +2445,45 @@
       return skinRules.then(skinFilter).then(go);
     }).then(function (ok) { if (ok !== true) removePanel(); return ok; }, function (e) { removePanel(); throw e; });
     function removePanel() { if (panel.parentNode) panel.parentNode.removeChild(panel); }
+    // In place of every booking step until the server has said how it ended.
+    function unsettled(id, r, after) {
+      B.unsettled = true;
+      stopTimer();
+      dropCard();
+      if (cta) cta.hidden = true;
+      reviewBox.hidden = true;
+      panel.hidden = false;
+      detailsBox.hidden = false;
+      unsettledCard({ ctx: B.ctx, id: id, container: detailsBox, siteKey: B.ctx.turnstile_site_key, r: r, onSettled: function (r2) {
+        B.unsettled = false;
+        after(r2);
+      } });
+      reveal(detailsBox);
+    }
+    function pageKey(path) { return String(path || '').replace(/^\/(?:book\/|@|%40)/i, '').replace(/\/$/, '').toLowerCase(); }
     // Back after a reload in the middle of paying (or a bank's page that never
-    // came back): the server says how that payment ended before anything else.
-    function unfinished() {
+    // came back): the server says how that payment ended before anything else,
+    // after the email code when the sign-in has ended meanwhile.
+    function unfinished(carryOn) {
       var p = readJson('session', PAYING_KEY);
-      if (!p || p.kind !== 'booking' || p.path !== location.pathname || !p.id || !session) return Promise.resolve(false);
-      return settleAgain(B.ctx, p.id).then(function (r) { return r.kind === 'fail' ? letGo(p.id, r) : r; }).then(function (r) {
+      if (!p || p.kind !== 'booking' || !p.id || pageKey(p.path) !== pageKey(location.pathname) || !(Date.now() - Number(p.at || 0) < 24 * 3600 * 1000)) return false;
+      hideBanner();
+      unsettled(p.id, session ? null : { kind: 'signin', code: 'signed_out' }, function (r) {
+        rememberPaying(null);
         if (r.kind === 'booked' || r.kind === 'settling') {
-          rememberPaying(null);
           writeJson('session', CHECKOUT_KEY + ':' + location.pathname, null);
+          dropCard();
           booked(p.id, r.kind === 'settling');
-          return true;
+          return;
         }
-        if (r.kind === 'gone' || r.kind === 'fail') { rememberPaying(null); return false; }
-        // Still not known: say so, and never offer the same time twice.
-        panel.hidden = false;
-        detailsBox.hidden = false;
-        var btn = el('button', { type: 'button', class: 'btn btn--gold btn--block' });
-        var err = el('p', { class: 'bk-err', role: 'alert' });
-        clear(detailsBox).appendChild(btn);
-        detailsBox.appendChild(err);
-        checkingNote(B.ctx, p.id, r.code, btn, err, function (r2) {
-          rememberPaying(null);
-          if (r2.kind === 'booked' || r2.kind === 'settling') { booked(p.id, r2.kind === 'settling'); return; }
-          if (r2.kind === 'fail') API.release(p.id);
-          btn.parentNode.removeChild(btn);
-          err.textContent = words(r2.code);
-        });
-        return true;
+        // Not paid: why, here and over the times the page goes back to.
+        if (cta) cta.hidden = false;
+        B.timesNotice = r.res || r.code;
+        clear(detailsBox).appendChild(el('p', { class: 'bk-notice', role: 'status', text: r.res ? wordsFor(r.res) : words(r.code) }));
+        if (session && !B.me) loadMe();
+        carryOn();
       });
+      return true;
     }
     function go() {
       drawRest();
@@ -2357,8 +2498,9 @@
         else reveal(list);
       }
       if (gold) gold.addEventListener('click', function (e) { e.preventDefault(); goldTap(); });
-      return unfinished().then(function (busy) {
-        if (busy) return true;
+      if (!unfinished(carryOn)) carryOn();
+      return true;
+      function carryOn() {
         // Back after a reload (switching to Mail inside Instagram can reload the page).
         var again = B.saved.svc && services.filter(function (s) { return s.key === B.saved.svc; })[0];
         // A saved service that is now left out is never put back.
@@ -2367,8 +2509,7 @@
         if (tapped) pick(tapped, tapped.li);
         else if (again && again.li) pick(again, again.li);
         else if (page.firstGold || (page.firstLi && page.firstLi.hidden)) goldTap();
-        return true;
-      });
+      }
     }
   }
 

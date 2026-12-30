@@ -43,6 +43,7 @@
   var told = null;   // the server's own amounts for this booking, when they differed
   var chooser = null;
   var tick = null;
+  var nowTerms = null; // what the client confirmed last
 
   function stopTick() { if (tick) { clearInterval(tick); tick = null; } }
   function head(title, italic) {
@@ -72,9 +73,36 @@
         if (!c.ok || !c.data) { tryAgain(); return; }
         ctx = c.data;
         S.setTerms(ctx);
+        // Back in the middle of paying: how that payment ended comes first.
+        var p = S.readJson('session', S.PAYING_KEY);
+        if (p && p.kind === 'booking' && p.id && p.path === location.pathname + location.search && Date.now() - Number(p.at || 0) < 24 * 3600 * 1000) { unsettled(p.id, S.session() ? null : { kind: 'signin', code: 'signed_out' }); return; }
         return S.session() ? load() : firstLook();
       });
     }).catch(tryAgain);
+  }
+
+  // A payment whose end isn't known: in place of Confirm, so it can't be paid twice.
+  function unsettled(id, r) {
+    var h = head('Your ', 'payment.');
+    var box = el('div', { class: 'bk-box' });
+    root.appendChild(box);
+    S.unsettledCard({ ctx: ctx, id: id, container: box, siteKey: ctx.turnstile_site_key, r: r, onSettled: function (r2) { settled(id, r2, nowTerms); } });
+    S.reveal(root, h);
+  }
+  // Once confirmed, the time is a booking waiting for its payment. A plain no
+  // lets that booking go by the app's own rule, and the server says what is
+  // left of the send (still waiting, or released).
+  function settled(id, r, terms) {
+    if (r.kind === 'booked' || r.kind === 'settling') {
+      S.rememberPaying(null);
+      // The server places the hold only for a card booking whose visit is near.
+      showBooked(id, r.kind === 'settling', r.kind === 'booked' && (!terms || terms.mode === 'card') ? S.holdNow(ctx, id) : null);
+      return null;
+    }
+    if (r.kind === 'fail') return S.letGo(id, r).then(function (r2) { if (r2.kind !== 'fail') return settled(id, r2, terms); S.rememberPaying(null); return load(r2.res || r2.code); });
+    if (r.kind === 'gone') { S.rememberPaying(null); return load(r.code); }
+    unsettled(id, r);
+    return null;
   }
 
   // Signed out: what the app shows a signed out person, never the address.
@@ -120,7 +148,7 @@
         message("This account can't confirm it", stop.message || words(stop.code), [S.IN_THE_APP[stop.code] ? inApp('Get the app') : null, el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Use another email', on: { click: switchAccount } })]);
         return;
       }
-      draw(typeof notice === 'string' ? notice : null);
+      draw(typeof notice === 'string' || (notice && notice.data) ? notice : null);
     });
   }
   function proName() { return (offer.pro && offer.pro.name) || 'your pro'; }
@@ -163,7 +191,7 @@
     var h = head(proName() + ' ', 'booked you.');
     var zone = offer.zone || 'America/New_York';
     var start = new Date(offer.start_at);
-    if (notice) root.appendChild(el('p', { class: 'bk-notice', role: 'status', text: words(notice) }));
+    if (notice) root.appendChild(el('p', { class: 'bk-notice', role: 'status', text: typeof notice === 'string' ? words(notice) : S.wordsFor(notice) }));
     var box = el('div', { class: 'bk-box' });
     root.appendChild(box);
     box.appendChild(S.whoLine('Booking as', firstLook));
@@ -251,19 +279,8 @@
       err.textContent = typeof res === 'string' ? words(res) : S.wordsFor(res);
       err.hidden = false;
     }
-    // Once confirmed, the time is a booking waiting for its payment. A plain no
-    // lets that booking go by the app's own rule, and the server says what is
-    // left of the send (still waiting, or released).
-    function next(id, r) {
-      if (r.kind === 'booked' || r.kind === 'settling') {
-        S.rememberPaying(null);
-        showBooked(id, r.kind === 'settling', r.kind === 'booked' && m.terms.mode === 'card' ? S.holdNow(ctx, id) : null);
-        return;
-      }
-      if (r.kind === 'fail') return S.letGo(id, r).then(function (r2) { if (r2.kind !== 'fail') return next(id, r2); S.rememberPaying(null); return load(r2.code); });
-      if (r.kind === 'gone') { S.rememberPaying(null); return load(r.code); }
-      S.checkingNote(ctx, id, r.code, btn, err, function (r2) { next(id, r2); });
-    }
+    nowTerms = m.terms;
+    function next(id, r) { return settled(id, r, m.terms); }
     return S.turnstileToken(ctx.turnstile_site_key, 'book').then(function (t) {
       return API.offerConfirm({ token: token, policy: ack, payment_choice: ack.payment_choice || null, terms_version: S.terms(), tax_line: true, sales_tax_cents_shown: m.tax, turnstile_token: t });
     }).then(function (res) {
@@ -287,7 +304,10 @@
             S.rememberPaying(null);
             return API.release(id).then(function () { return load('amount_changed'); });
           }
-        } else if (!sr.ok && codeOf(sr) !== 'bad_request' && S.NO_CHARGE[codeOf(sr)]) return next(id, { kind: 'fail', code: codeOf(sr) });
+        } else if (!sr.ok && S.refused(sr)) {
+          // Refused before any card: never on to 'pay'.
+          return next(id, codeOf(sr) === 'signed_out' ? { kind: 'signin', code: 'signed_out' } : { kind: 'fail', code: codeOf(sr), res: sr, sure: true });
+        }
         return S.payAndSettle({ ctx: ctx, id: id, chooser: chooser, taxCents: m.tax }).then(function (r) { return next(id, r); });
       });
     }).catch(function () { if (started) next(started, { kind: 'checking' }); else show('network'); });

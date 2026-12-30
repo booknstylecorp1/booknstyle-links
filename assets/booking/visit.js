@@ -70,11 +70,12 @@
 
   if (!UUID.test(id)) { message("We couldn't find that booking", 'Open the link in your confirmation email again, or find it in the app.'); return; }
 
-  function signIn() {
+  function signIn(why) {
     done();
     clear(root);
     root.appendChild(el('div', { class: 'center' }, [el('p', { class: 'eyebrow', text: 'Your booking' }), el('h1', {}, ['Sign in to ', el('em', { text: 'continue.' })])]));
     var box = el('div', { class: 'bk-box' });
+    if (typeof why === 'string') root.appendChild(el('p', { class: 'bk-notice bk-gap', role: 'status', text: why }));
     root.appendChild(box);
     turnstileKey();
     return S.signInCard({
@@ -84,8 +85,10 @@
       onSignedIn: function (info) { if (info.newAccount) { S.newClientCard(box, load); return; } load(); }
     });
   }
+  // An action answered that the sign-in ended: the email code again, then this booking.
+  function ended(res) { if (codeOf(res) !== 'signed_out' || S.session()) return false; signIn(words('signed_out')); return true; }
   // "Not you?" or "Use another email": this browser forgets the sign-in.
-  function switchAccount() { S.signOut().then(signIn); }
+  function switchAccount() { S.signOut().then(function () { signIn(); }); }
 
   var booking = null;
   function load() {
@@ -127,7 +130,7 @@
       live ? null : el('p', { class: 'vs-status' + (cancelled ? ' is-off' : ''), text: shown })
     ]);
     root.appendChild(head);
-    root.appendChild(el('div', { class: 'center' }, [S.whoLine('Signed in as', signIn)]));
+    root.appendChild(el('div', { class: 'center' }, [S.whoLine('Signed in as', function () { signIn(); })]));
     // The hold on the card failed before the visit: said first, with the way to fix it.
     var declined = b.payment_status === 'hold_failed';
     if (declined && live) root.appendChild(el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: C.CARD_DECLINED.title + '. ' }), C.CARD_DECLINED.body]));
@@ -183,6 +186,7 @@
       yes.disabled = true;
       yes.textContent = 'Cancelling';
       API.cancel(booking.id).then(function (res) {
+        if (ended(res)) return;
         if (!res.ok) { yes.disabled = false; yes.textContent = 'Cancel booking'; err.textContent = S.wordsFor(res); err.hidden = false; return; }
         load();
       });
@@ -298,10 +302,11 @@
       API.reschedule(b.id, t.start.toISOString()).then(function (res) {
         btn.disabled = false;
         var d = res.data || {};
+        if (ended(res)) return;
         if (!res.ok || d.error || d.ok === false) {
-          // By code, never the message text (reschedule-booking's codes: slot_taken, outside_hours).
-          var code = typeof d.code === 'string' ? d.code : res.status === 401 ? 'signed_out' : res.status === 0 ? 'network' : res.status === 429 ? 'rate_limited' : res.status >= 500 ? 'generic' : 'reschedule_refused';
-          err.textContent = words(code);
+          // By code where there is one (slot_taken, outside_hours); else the server's own sentence for the client.
+          var code = typeof d.code === 'string' && S.ERROR_WORDS[d.code] ? d.code : res.status === 0 ? 'network' : res.status === 429 ? 'rate_limited' : res.status >= 500 ? 'generic' : 'reschedule_refused';
+          err.textContent = code === 'reschedule_refused' ? S.sentenceOf(res) || words(code) : words(code);
           err.hidden = false;
           if (code === 'slot_taken' || code === 'outside_hours') drawDays();
           return;
@@ -340,13 +345,14 @@
           S.rememberPaying({ id: booking.id, kind: 'update_card', path: location.pathname + location.search, pk: booking.stripe_publishable_key });
           return API.updateCard({ appointment_id: booking.id, confirmation_token: r.confirmationToken.id, turnstile_token: t });
         });
-      }).then(function (res) {
+      }).then(function (first) {
         // After the bank's check, the card's own step (never the booking's
         // 'resume', which would say "confirmed" for the booking itself).
-        return S.finishPayment(ctx, booking.id, res, { resume: API.updateCardResume }).then(function (out) {
+        return S.finishPayment(ctx, booking.id, first, { resume: API.updateCardResume }).then(function (out) {
           S.rememberPaying(null);
+          if (out.status === 'error' && ended(out.res)) return;
           // Only 'saved' means the new card is the one on this booking.
-          if (out.status !== 'saved') throw { code: out.code || (out.status === 'unknown' ? 'bank_check_failed' : 'declined') };
+          if (out.status !== 'saved') throw { text: S.cardWords(out, first) };
           card.destroy();
           // A visit under 48 hours away: the hold on the new card now, with the bank's check if it asks.
           return S.holdNow(ctx, booking.id).then(function () { load(); });
@@ -354,7 +360,7 @@
       }).catch(function (e) {
         save.disabled = false;
         save.textContent = 'Save card';
-        err.textContent = words((e && e.code) || 'generic');
+        err.textContent = (e && e.text) || words((e && e.code) || 'generic');
         err.hidden = false;
       });
     });
@@ -386,7 +392,9 @@
       var body = { category: choice.value, message: text.value.trim(), appointment_id: booking.id };
       if (choice.value === 'no_show') body.pause_charge = true;
       API.report(body).then(function (res) {
-        if (!res.ok || !res.data || !res.data.ticket_number) { send.disabled = false; send.textContent = 'Send'; err.textContent = S.wordsFor(res); err.hidden = false; return; }
+        if (ended(res)) return;
+        // The app's step answers a refusal with its own sentence, not a code.
+        if (!res.ok || !res.data || !res.data.ticket_number) { send.disabled = false; send.textContent = 'Send'; err.textContent = S.sentenceOf(res) || words(res.status === 0 ? 'network' : res.status === 429 ? 'rate_limited' : 'generic'); err.hidden = false; return; }
         clear(box);
         // The app's words when the report paused the card charge (lib/support.ts ticketConfirmation).
         var paused = res.data.payment_paused === true;

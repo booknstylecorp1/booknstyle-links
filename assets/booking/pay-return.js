@@ -48,20 +48,20 @@
     if (typeof note.path === 'string') S.writeJson('session', S.CHECKOUT_KEY + ':' + note.path, null);
   }
 
+  var key = null;
+  function siteKey() {
+    if (key !== null) return Promise.resolve(key);
+    return API.context({}).then(function (res) {
+      key = (res.ok && res.data && typeof res.data.turnstile_site_key === 'string' && res.data.turnstile_site_key) || (window.BNSConfig && window.BNSConfig.turnstileSiteKey) || '';
+      return key;
+    });
+  }
   function signIn() {
     done();
     clear(root);
     root.appendChild(el('div', { class: 'center' }, [el('p', { class: 'eyebrow', text: 'Your payment' }), el('h1', {}, ['Sign in to ', el('em', { text: 'continue.' })])]));
     var box = el('div', { class: 'bk-box' });
     root.appendChild(box);
-    var key = null;
-    function siteKey() {
-      if (key !== null) return Promise.resolve(key);
-      return API.context({}).then(function (res) {
-        key = (res.ok && res.data && typeof res.data.turnstile_site_key === 'string' && res.data.turnstile_site_key) || (window.BNSConfig && window.BNSConfig.turnstileSiteKey) || '';
-        return key;
-      });
-    }
     siteKey();
     S.signInCard({ container: box, heading: 'Your email', siteKey: siteKey, onSignedIn: function () { start(); } });
   }
@@ -70,52 +70,53 @@
     view('Your payment', "We're still ", 'checking.', words('checking'), id ? visitLink() : null);
   }
 
-  function cardOutcome(out) {
+  function cardOutcome(out, first) {
+    if (out.status === 'error' && out.code === 'signed_out') { signIn(); return; }
     finished();
     if (out.status === 'saved') { view('Your booking', 'Card ', 'saved.', 'Your new card is saved for this booking. Nothing is charged now.', visitLink()); return; }
-    view('Your booking', "Your card wasn't ", 'saved.', words(out.code || 'bank_check_failed') + ' Your booking still has the card it had.', visitLink());
+    if (out.status === 'declined') { view('Your booking', "Your card wasn't ", 'saved.', S.cardWords(out, first) + ' Your booking still has the card it had.', visitLink()); return; }
+    view('Your booking', 'Check your ', 'card.', S.cardWords(out, first), visitLink());
   }
 
-  function bookingOutcome(out, asked) {
-    if (out.status === 'confirmed') {
+  // What the server says about the booking's payment (booking.js outcomeOf).
+  function settled(r) {
+    if (r.kind === 'booked') {
       finished();
       // A card booking under 48 hours away: the hold now, as the app does.
       view('Confirmed', "You're ", 'booked.', 'Your confirmation email has every detail.', visitLink());
       S.holdNow(ctx(), id).then(function (refused) { if (refused) root.insertBefore(S.holdRefusedNote(id), root.children[1] || null); });
       return;
     }
-    if (out.status === 'processing') {
+    if (r.kind === 'settling') {
       finished();
       view('Finishing', 'Almost ', 'there.', "Your payment is still going through. We'll email you as soon as it's settled.", visitLink());
       return;
     }
-    if (out.status === 'declined' || (out.status === 'error' && out.definite)) {
-      // A plain no from the server: nothing was charged, so the time goes now.
+    if (r.kind === 'gone') {
       finished();
-      S.letGo(id, { kind: 'fail' }).then(function (r) {
-        if (r.kind === 'booked') { bookingOutcome({ status: 'confirmed' }); return; }
-        if (r.kind === 'settling') { bookingOutcome({ status: 'processing' }); return; }
-        if (r.kind === 'checking') { checking(); return; }
-        view('Your payment', "That didn't ", 'go through.', words(out.code || 'declined'), backLink());
-      });
+      view('Your payment', 'This booking is ', 'closed.', words(r.code), backLink());
       return;
     }
-    if (out.status === 'closed') {
+    if (r.kind === 'fail') {
       finished();
-      view('Your payment', 'This booking is ', 'closed.', words(out.code === 'expired_refunded' ? 'expired_refunded' : 'released'), backLink());
+      view('Your payment', "That didn't ", 'go through.', r.res ? S.wordsFor(r.res) : words(r.code || 'declined'), backLink());
       return;
     }
-    if (out.status === 'error' && !asked) {
-      API.confirm(id).then(function (r) { return S.finishPayment(ctx(), id, r); }).then(function (o2) { bookingOutcome(o2, true); });
-      return;
-    }
-    checking();
+    // Not known yet, or the sign-in ended: this same booking is asked about again, here.
+    unsettled(r);
+  }
+  function unsettled(r) {
+    if (r.kind === 'signin') view('Your payment', 'Sign in to ', 'continue.');
+    else view('Your payment', "We're still ", 'checking.');
+    var box = el('div', { class: 'bk-box' });
+    root.appendChild(box);
+    S.unsettledCard({ ctx: ctx(), id: id, container: box, siteKey: siteKey, r: r, onSettled: settled });
   }
 
   function ctx() { return { stripe_publishable_key: typeof note.pk === 'string' ? note.pk : null }; }
 
   function start() {
-    if (!S.session()) { signIn(); return; }
+    if (!S.session()) { if (id && note.kind !== 'update_card') unsettled({ kind: 'signin', code: 'signed_out' }); else signIn(); return; }
     if (!id) {
       if (!intentId) { checking(); return; }
       API.find(intentId).then(function (res) {
@@ -132,15 +133,11 @@
     }
     if (note.kind === 'update_card') {
       API.updateCardResume(id).then(function (res) {
-        if (res.status === 401) { signIn(); return; }
-        return S.finishPayment(ctx(), id, res, { resume: API.updateCardResume }).then(cardOutcome);
+        return S.finishPayment(ctx(), id, res, { resume: API.updateCardResume }).then(function (out) { cardOutcome(out, res); });
       });
       return;
     }
-    API.confirm(id).then(function (res) {
-      if (res.status === 401) { signIn(); return; }
-      return S.finishPayment(ctx(), id, res).then(function (out) { bookingOutcome(out, false); });
-    });
+    S.settleNow(ctx(), id).then(settled);
   }
 
   start();

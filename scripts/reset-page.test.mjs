@@ -25,6 +25,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -363,7 +364,9 @@ test('supabase-js blocked or offline: a clear message, and the form stays', asyn
   assert.equal(p.$('reset-error').textContent, "Couldn't reach BookNStyle. Check your connection and try again.");
   assert.equal(p.$('reset').hidden, false);
   const s = p.headScripts()[0];
-  assert.equal(s.src, 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js');
+  assert.equal(s.src, '/assets/vendor/supabase-2.105.3.js');
+  const file = fs.readFileSync(path.join(SITE_DIR, s.src));
+  assert.equal(s.integrity, 'sha384-' + crypto.createHash('sha384').update(file).digest('base64'), 'the file on this site is the pinned one');
   assert.equal(s.integrity, 'sha384-wUhGjm8yom7j8IkWM5ZzIdOO/62dez3WNulthrcTYBqGaTi9lWhKKCnVtcxT2CEI');
 });
 
@@ -503,7 +506,7 @@ test('security policy: the inline script is listed, plus only the pinned supabas
   assert.deepEqual(dir['default-src'], ["'none'"]);
   assert.deepEqual(dir['connect-src'], ['https://ebrxekhmlxlccuvcwiwb.supabase.co']);
   const external = dir['script-src'].filter((v) => !v.startsWith("'sha256-"));
-  assert.deepEqual(external, ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js']);
+  assert.deepEqual(external, ["'self'"]);
   assert.ok(!dir['script-src'].includes("'unsafe-inline'"));
   assert.deepEqual(dir['form-action'], ["'none'"]);
 });
