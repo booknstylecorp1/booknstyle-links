@@ -16,9 +16,16 @@
 .pf-seal { margin: 10px 0 0; }
 .pf-seal span { display: inline-block; padding: 4px 13px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--champ-l); }
 #pro .pf-booked { color: var(--text-2); }
-.pf-marks { text-align: center; }
-.pf-marks:not(:empty), .pf-badges:not(#pf-badges) { margin-top: 20px; }
+.pf-marks, .pf-headline { text-align: center; }
+#pro .pf-headline, .pf-marks:not(:empty), .pf-badges:not(#pf-badges) { margin-top: 20px; }
 .pf-badges:not(#pf-badges) { margin-bottom: 0; }
+
+/* On a phone the name comes before the badges, so a small screen shows it at once (wider: the app's order) */
+@media (max-width: 559px) {
+  .pf .center > #pro-eyebrow, .pf .center > #avatar-slot, .pf .center > #pro-name, .pf .center > #pro-at { order: -1; }
+  #pro.pf.has-cover .center > #avatar-slot { order: -2; }
+  .pf #pf-badges { margin: 14px 0 2px; }
+}
 
 /* A section: its small title, and what the app has beside it */
 .pf-sec { margin-top: 34px; min-width: 0; }
@@ -66,6 +73,10 @@ ul.pf-work li { flex: none; scroll-snap-align: start; }
 .pf-desc .pf-more { font-size: 13px; }
 .pf-left { margin: 14px 0 0; font-size: 14px; color: var(--text-3); text-align: center; }
 
+/* After the gold button: the title stays on the screen over the services, and over the line it adds */
+.pf #services { scroll-margin-top: 56px; }
+.pf .bk-choose { scroll-margin-top: 64px; }
+
 /* Where, Hours, Reviews */
 .pf-place { margin-top: 12px; }
 .pf-place + .pf-place { padding-top: 12px; border-top: 1px solid var(--line-soft); }
@@ -92,10 +103,11 @@ ul.pf-reviews { list-style: none; margin: 6px 0 0; padding: 0; }
 /* The gold button at the foot of the screen, as the app's Book bar. What is under it waits below the edge. */
 #pro .pf-bar {
   position: sticky; bottom: calc(-1 * var(--pf-under, 0px)); z-index: 5; margin: 24px -24px 0; padding: 8px 24px calc(14px + env(safe-area-inset-bottom, 0px));
-  background: rgb(22, 24, 43);
+  background: rgb(22, 24, 43); animation: pf-bar .4s var(--ease-out);
 }
+@keyframes pf-bar { from { opacity: 0; } }
 #pro .pf-bar::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none; background: linear-gradient(180deg, rgba(22, 24, 43, 0), rgb(22, 24, 43)); }
-#pro .pf-bar.is-loose { background: none; }
+#pro .pf-bar.is-loose { background: none; animation: none; }
 #pro .pf-bar.is-loose::before { display: none; }
 #pro .pf-bar.is-loose { position: static; }
 html { scroll-padding-bottom: var(--pf-bar, 0px); }
@@ -114,4 +126,4 @@ html { scroll-padding-bottom: var(--pf-bar, 0px); }
   ul.pf-work { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
   #pro .pf-bar { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
 }
-@media (prefers-reduced-motion: reduce) { .pf-shot, .pf-chip { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pf-shot, .pf-chip { transition: none; } #pro .pf-bar { animation: none; } }

@@ -40,7 +40,8 @@
   // ---- Which services the web leaves out --------------------------------
   // The same rule as the web card (get_pro_invite_card_web, web_page_service_refused in migration 220, with
   // medical_service_words in 211): the server's function isn't open to the page, so its lists are here, word
-  // for word (the test compares them). The web card has the last word: a service it names always shows.
+  // for word (the test compares them). The web card has the last word: a service it names (its name, price
+  // and minutes together: two services can share a name) always shows.
   var REFUSED = [
     'botox', 'tox', 'botulinum', 'dysport', 'xeomin', 'jeuveau', 'daxxify', 'letybo', 'neurotoxin',
     'neuromodulator', 'wrinkle relaxer', 'lip flip', 'filler', 'juvederm', 'restylane', 'radiesse',
@@ -101,8 +102,9 @@
   // The pro's active services as the page draws them, and how many stay in the app.
   function menu(rows, card) {
     var named = {};
-    (card.services || []).forEach(function (s) { if (s) named[s.name] = true; });
-    var shown = rows.filter(function (s) { return s && s.id && (named[s.name] || !(refusedWord(s.name) || refusedWord(s.description))); });
+    function key(s) { return [s.name, Number(s.price_cents) || 0, Number(s.duration_minutes) || 0].join('|'); }
+    (card.services || []).forEach(function (s) { if (s) named[key(s)] = true; });
+    var shown = rows.filter(function (s) { return s && s.id && (named[key(s)] || !(refusedWord(s.name) || refusedWord(s.description))); });
     return { rows: shown, left: rows.length - shown.length };
   }
 
@@ -249,7 +251,18 @@
       if (quality(f)) rest.appendChild(el('li', { class: 'pf-pill', text: quality(f) }));
       if (f.founding_pro_at) rest.appendChild(el('li', { class: 'pf-pill is-gold', text: 'Founding Pro' }));
       // The headline, and the city only without one, as in the app.
-      if (said(f.headline)) { $('pro-location').textContent = said(f.headline); $('pro-location').hidden = false; }
+      if (!said(f.headline)) return;
+      var line = $('pro-location');
+      var city = line.textContent;
+      var tall = line.offsetHeight;
+      line.textContent = said(f.headline);
+      line.hidden = false;
+      // Late, and it needs more room than the city has: the city stays, and it is said under the services.
+      if (late && line.offsetHeight !== tall) {
+        line.textContent = city;
+        line.hidden = !city;
+        slots.late.insertBefore(el('p', { class: 'sub pf-headline', text: said(f.headline) }), slots.late.firstChild);
+      }
     });
     // What came too late for the first view is said under the services, so nothing above them moves.
     marks({}, has(got, 'booked') ? got.booked : 0, has(got, 'papers') ? got.papers : null).forEach(function (n) { center.insertBefore(n, $('pro-license')); });
@@ -305,8 +318,9 @@
         var city = [said(p.city), said(p.state)].filter(Boolean).join(', ');
         var box = el('div', { class: 'pf-place' });
         if (!street) {
-          // Private: the city and nothing more, whatever else the answer holds.
-          box.appendChild(el('p', { class: 'pf-place-name', text: city || 'Address shared after booking' }));
+          // Private: its name and city, as in the app, and nothing more, whatever else the answer holds.
+          box.appendChild(el('p', { class: 'pf-place-name', text: said(p.name) || 'Studio' }));
+          box.appendChild(el('p', { class: 'pf-quiet', text: city || 'Address shared after booking' }));
           if (city) box.appendChild(el('p', { class: 'pf-quiet', text: 'Exact address shared after you book' }));
         } else {
           var name = said(p.name) || 'Studio';
@@ -409,7 +423,8 @@
 
     // The button stays at the foot of the screen while the page is longer than it, as the app's bar does. It
     // steps back into the page while a service is open, on a very low window, and when large text would make
-    // it cover much of the screen. What is under the button (the quiet note, "Open in the app") waits below
+    // it cover much of the screen. It also waits in the page while it would lie over the pro's name (the top of
+    // the page on a small phone), and comes as soon as the name is clear of it. What is under the button (the quiet note, "Open in the app") waits below
     // the edge until the page's end.
     function bar() {
       cta.classList.add('pf-bar');
@@ -425,14 +440,18 @@
         var after = Math.max(0, Math.round(box.bottom - from - parseFloat(getComputedStyle(cta).paddingBottom)));
         var seen = box.height - after;
         var high = window.innerHeight;
-        var loose = !!list.querySelector('li.is-open') || high < 480 || seen > high * .3;
+        // 28: the fade over the bar (profile.css).
+        var overName = $('pro-name').getBoundingClientRect().bottom > high - seen - 28;
+        var loose = !!list.querySelector('li.is-open') || high < 480 || seen > high * .3 || overName;
         cta.classList.toggle('is-loose', loose);
         cta.style.setProperty('--pf-under', after + 'px');
         if (loose) root.style.removeProperty('--pf-bar'); else root.style.setProperty('--pf-bar', Math.round(seen) + 'px');
       }
       new MutationObserver(fit).observe(view, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'], characterData: true });
-      window.addEventListener('resize', function again() { if (view.isConnected) fit(); else window.removeEventListener('resize', again); });
-      if (window.ResizeObserver) new ResizeObserver(fit).observe(cta);
+      ['resize', 'scroll'].forEach(function (k) {
+        window.addEventListener(k, function again() { if (view.isConnected) fit(); else window.removeEventListener(k, again); }, { passive: true });
+      });
+      if (window.ResizeObserver) { var sizes = new ResizeObserver(fit); sizes.observe(cta); sizes.observe(view); }
       requestAnimationFrame(fit);
     }
 

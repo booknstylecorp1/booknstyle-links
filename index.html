@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-Ehtv/+u2ny/1Gr0YTGw7RCjOzO32Y5TVIsm0f6zHdMw='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-5Z0XLGXv3z3m+WlQAdN/6sSOIblvPcipmAVD3nFYRpg='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -150,6 +150,8 @@
   .cover-video { position: relative; width: calc(100% + 48px); height: 190px; margin: -36px -24px 0; border-radius: 27px 27px 0 0; overflow: hidden; background: var(--navy-2); }
   .cover-video video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .cover-video + .center { margin-top: -56px; }
+  /* The photo over the video, never under it (the rest stays clear of the pause button) */
+  .cover-video + .center .avatar { position: relative; z-index: 1; }
   /* A shop's own cover video is made wide (2:1) and sits in the shop cover's
      own 150px box, so nothing below it moves. */
   .cover-video--shop { height: 150px; }
@@ -634,6 +636,7 @@
     var resuming = !!stored('session', 'bns-web-checkout:' + location.pathname);
     if (!page.again) { if (resuming) banner.hideForBooking(); else banner.show(); }
     var started = false;
+    var running = false;
     var note = words;
     // Only when the whole menu couldn't be read: the card names a pro's first
     // three services, and the rest opens right here too.
@@ -665,7 +668,7 @@
       }).then(function (ok) {
         gold.removeAttribute('aria-busy');
         if (all && all.parentNode) all.parentNode.removeChild(all);
-        if (ok === true) { list.removeEventListener('click', onList, true); gold.removeEventListener('click', onGold, true); return; }
+        if (ok === true) { running = true; list.removeEventListener('click', onList, true); gold.removeEventListener('click', onGold, true); return; }
         // Not open on the web after all: the app, as before, and why.
         note.textContent = (ok && ok.message) || "Booking on the web isn't open for this page right now. You can book in the app.";
         $(page.kind === 'shop' ? 'shop-book-label' : 'pro-book-label').textContent = 'Get the app';
@@ -697,7 +700,7 @@
       opener.setAttribute('role', 'button');
       opener.setAttribute('tabindex', '0');
       opener.addEventListener('keydown', function (e) {
-        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && !window.BNSBook) { e.preventDefault(); e.currentTarget.click(); }
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && !running) { e.preventDefault(); e.currentTarget.click(); }
       });
     } }
     wireOpeners();
@@ -757,24 +760,31 @@
   // picture, without the ones the web card leaves out (profile.js menu). `rows`
   // null: it couldn't be read, and the card's first three show. `more`, false
   // only when the database plainly says there are three or fewer.
+  // The services never wait long for their videos: later ones go into their rows
+  // when they come (`slow`, showPro lateVideos).
+  var VIDEO_WAIT_MS = 600;
   var NO_MENU = { more: true, whole: false, pics: null, rows: null, left: 0 };
   function menuOf(card, P, videos) {
     return Promise.all([
       readKey('/rest/v1/services?select=id,name,description,price_cents,duration_minutes,photo_url,categories(name,slug)&is_active=eq.true&order=name&limit=1000&stylist_id=eq.' + encodeURIComponent(card.id)),
-      videos
+      Promise.race([videos, new Promise(function (resolve) { setTimeout(resolve, VIDEO_WAIT_MS); })])
     ]).then(function (r) {
       if (!Array.isArray(r[0]) || (!r[0].length && (card.services || []).length)) return NO_MENU;
-      var clips = videosById(r[1], 'service_id');
       var menu = P.menu(r[0], card);
-      var any = false;
-      var pics = menu.rows.map(function (s) {
-        var v = clips[s.id] || null;
-        var photo = photoOf(s.photo_url);
-        if (v || photo) any = true;
-        return { id: s.id, key: '', photo: photo, video: v, craft: (s.categories && s.categories.slug) || '' };
-      });
-      return { more: r[0].length > 3, whole: true, pics: any ? pics : null, rows: menu.rows, left: menu.left };
+      return { more: r[0].length > 3, whole: true, pics: picsOf(menu.rows, r[1]), rows: menu.rows, left: menu.left, slow: r[1] === undefined };
     }).catch(function () { return NO_MENU; });
+  }
+  // Each service's picture, or null when none has one.
+  function picsOf(rows, videos) {
+    var clips = videosById(videos, 'service_id');
+    var any = false;
+    var pics = rows.map(function (s) {
+      var v = clips[s.id] || null;
+      var photo = photoOf(s.photo_url);
+      if (v || photo) any = true;
+      return { id: s.id, key: '', photo: photo, video: v, craft: (s.categories && s.categories.slug) || '' };
+    });
+    return any ? pics : null;
   }
   function shopPicsOf(shopPage) {
     return inTime(rpc('public_shop_videos', { p_shop: shopPage.shop.id }).then(function (rows) {
@@ -1182,6 +1192,7 @@
       show('pro-license');
     }
 
+    var view = $('pro');
     var list = $('services');
     var priceText = function (cents) { return price(cents + (allIn ? fee : 0)); };
     var addService = function (s) {
@@ -1224,6 +1235,27 @@
     };
     drawMenu();
     var page = null;
+    // Service videos that came after the rows: into their own rows, whose boxes have their size already. With
+    // no picture before, the whole column comes, only while the list is still below the screen.
+    var lateVideos = function () {
+      if (menu.slow) more.videos.asked.then(function (rows) {
+        var pics = picsOf(menu.rows, rows);
+        var column = !menu.pics;
+        if (!pics || !view.isConnected || (column && list.getBoundingClientRect().top < window.innerHeight)) return;
+        menu.pics = pics;
+        if (page) page.pics = pics;
+        list.classList.add('has-pics');
+        menu.rows.forEach(function (s, i) {
+          var li = list.querySelector('li[data-service-id="' + s.id + '"]');
+          if (!li || !(column || pics[i].video)) return;
+          var old = li.querySelector('.svc-pic');
+          var had = old && old === document.activeElement;
+          if (old) li.removeChild(old);
+          addPicture(li, pics, s, s.id);
+          if (had) li.firstChild.focus({ preventScroll: true });
+        });
+      });
+    };
 
     // Not bookable yet: says so in its own box, once launched. Before launch
     // nobody can book anyone yet, so the page stays as it is below.
@@ -1293,7 +1325,6 @@
 
     // The cover photo wins over the cover video, as in the app. The video goes
     // in before the card shows; one still on its way gets its place at once.
-    var view = $('pro');
     if (!addCover(view, coverPicture(card.cover_path)) && more) placeCoverVideo(more.videos, view, name);
     if (P) {
       view.classList.add('pf');
@@ -1302,10 +1333,11 @@
           bookable: !!page, gold: btn, note: note, priceText: priceText, openPictures: openPictures, photoOf: photoOf, initials: initialsBadge, loadCore: loadCore });
       };
       drawRest();
+      lateVideos();
       // Too slow for the first view: every service, in the app's order, as soon as it is here.
       if (!menu.rows && more.menuLate) more.menuLate.then(function (late) {
         if (!late.rows || !view.isConnected) return;
-        var again = function () { menu = late; drawMenu(); P.lateMenu(view, menu); };
+        var again = function () { menu = late; drawMenu(); P.lateMenu(view, menu); lateVideos(); };
         if (page) { page.pics = late.pics; page.lateMenu(function () { page.whole = true; again(); }); } else again();
       });
     }
@@ -2049,9 +2081,9 @@
     return Promise.all([rpc('get_pro_invite_card', { p_handle: handle }), switchAgain(handle)]).then(function (a) {
       if (!a[0] || !a[0].id || a[1] === null) return null;
       return readPro(a[0], handle, function () { return Promise.resolve(a[1] === true); }).then(function (r) {
-        return r.all.then(function () {
+        return Promise.all([r.all, r.more.videos.asked]).then(function () {
           var got = r.more.data.got;
-          if (!r.display || !r.more.menu.rows || r.more.videos.rows === null || ['facts', 'work', 'places', 'hours', 'reviews'].some(function (k) { return got[k] === null; })) return null;
+          if (!r.display || !r.more.menu.rows || r.more.videos.rows === null || ['facts', 'booked', 'papers', 'work', 'places', 'hours', 'reviews'].some(function (k) { return got[k] === null; })) return null;
           r.more.again = true;
           return function () { drawPro(r, handle); };
         });

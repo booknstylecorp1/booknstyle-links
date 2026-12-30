@@ -27,6 +27,32 @@
 .bk-day:disabled { opacity: .38; cursor: default; }
 .bk-more { min-width: 92px; font-size: 13px; color: var(--champ-l); }
 
+/* A payment is being settled: the days and times rest until it is */
+.bk-times > * { transition: opacity .4s; }
+.bk-times.is-resting > * { opacity: .36; }
+.bk-times.is-resting button { cursor: default; }
+.bk-times.is-resting button:not(.is-on) { box-shadow: inset 0 0 0 1px var(--line-soft) !important; }
+.bk-times.is-resting button:active { transform: none; }
+
+/* The gold button with several services: what to do next, and a soft light on the rows */
+.bk-choose { margin: 26px 0 0; color: var(--champ-l); font: 400 21px/1.3 var(--serif); text-align: center; text-wrap: balance; scroll-margin-top: 20px; }
+.bk-choose:focus { outline: none; }
+.bk-choose + .services { margin-top: 26px; }
+/* One panel of light behind all the rows, a little wider than their words */
+.bk-lit { background-color: rgba(200, 149, 106, .08); }
+.services.bk-lit { border-radius: 6px; border-top-color: transparent; box-shadow: 0 0 0 12px rgba(200, 149, 106, .08); }
+.services.bk-lit > li:last-child { border-bottom-color: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .bk-svc.bk-lit { animation: bk-light 1.8s var(--ease-out) both; }
+  .services.bk-lit { animation: bk-light-list 1.8s var(--ease-out) both; }
+}
+@keyframes bk-light { 0% { background-color: transparent; } 35% { background-color: rgba(223, 185, 144, .18); } 100% { background-color: rgba(200, 149, 106, .06); } }
+@keyframes bk-light-list {
+  0% { background-color: rgba(200, 149, 106, 0); box-shadow: 0 0 0 12px rgba(200, 149, 106, 0); }
+  35% { background-color: rgba(223, 185, 144, .18); box-shadow: 0 0 0 12px rgba(223, 185, 144, .18); }
+  100% { background-color: rgba(200, 149, 106, .08); box-shadow: 0 0 0 12px rgba(200, 149, 106, .08); }
+}
+
 /* The times */
 .bk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(92px, 5.75em)), 1fr)); gap: 8px; margin-top: 10px; }
 .bk-time, .bk-pro {

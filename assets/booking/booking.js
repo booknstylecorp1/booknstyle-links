@@ -1794,12 +1794,31 @@
       }
     }
 
+    // The gold button with several services: what to do next, over the list, and one soft light on
+    // the rows, so the tap is always answered. Gone once a service is opened.
+    var chooseLine = null;
+    function light(node) { node.classList.remove('bk-lit'); void node.offsetWidth; node.classList.add('bk-lit'); }
+    function askService() {
+      if (!chooseLine) {
+        chooseLine = el('p', { class: 'bk-choose', text: 'Choose a service to see its times.' });
+        list.parentNode.insertBefore(chooseLine, list);
+      }
+      light(list);
+      reveal(chooseLine, chooseLine);
+    }
+    function serviceChosen(li) {
+      list.classList.remove('bk-lit');
+      if (!chooseLine) return;
+      keepPlace(li, function () { chooseLine.parentNode.removeChild(chooseLine); chooseLine = null; });
+    }
+
     // ---- Step 2: date strip and open times, in place under the service --
     var services = [];
     function opened(s, on) { s.li.classList.toggle('is-open', on); s.opener.setAttribute('aria-expanded', on ? 'true' : 'false'); }
     // byPage: the only service's times, shown before any tap.
     function pick(s, li, byPage) {
       if (B.svc === s && li.querySelector('.bk-times')) return;
+      serviceChosen(li);
       services.forEach(function (x) { if (x.li) { opened(x, false); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
       if (B.restore && B.restore.svc !== s.key) B.restore = null;
       B.svc = s;
@@ -2980,7 +2999,8 @@
       function goldTap() {
         var one = bookable.length === 1 ? bookable[0] : services.length === 1 && services[0].li ? services[0] : null;
         if (one) { pick(one, one.li); reveal(one.li); }
-        else reveal(list);
+        else if (B.svc && B.svc.li.querySelector('.bk-times')) { reveal(B.svc.li); toOpener(); light(B.svc.li); }
+        else askService();
       }
       if (gold) gold.addEventListener('click', function (e) { e.preventDefault(); goldTap(); });
       if (!unfinished(carryOn)) carryOn();
