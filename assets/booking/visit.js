@@ -114,7 +114,18 @@
         return;
       }
       booking = res.data;
+      // The note of a new card outlives a reload, and ends once the price is secured or the visit is off.
+      var note = S.readJson('session', S.NEWCARD_KEY);
+      if (/^(authorized|paid)$/.test(String(booking.payment_status)) || !/^(pending|confirmed)$/.test(String(booking.status))) {
+        unsecured = null;
+        if (note && note.id === booking.id) S.writeJson('session', S.NEWCARD_KEY, null);
+      } else if (!unsecured && note && note.id === booking.id) unsecured = { before: note.before === true, fresh: false };
       draw();
+      // "Update card" on another page (#card): the card form, once.
+      if (location.hash === '#card') {
+        history.replaceState(history.state, '', location.pathname + location.search);
+        if (booking.status === 'confirmed' && booking.can_update_card) updateCard(document.getElementById('vs-panel'));
+      }
     });
   }
 
@@ -352,7 +363,7 @@
         if (r && r.error) throw { code: 'card_incomplete' };
         // The bot check, as for every card typed on the web.
         return turnstileKey().then(function (k) { return S.turnstileToken(k, 'pay'); }).then(function (t) {
-          S.rememberPaying({ id: booking.id, kind: 'update_card', path: location.pathname + location.search, pk: booking.stripe_publishable_key });
+          S.rememberPaying({ id: booking.id, kind: 'update_card', before: booking.payment_status === 'hold_failed', path: location.pathname + location.search, pk: booking.stripe_publishable_key });
           return API.updateCard({ appointment_id: booking.id, confirmation_token: r.confirmationToken.id, turnstile_token: t });
         });
       }).then(function (first) {
@@ -365,8 +376,9 @@
           if (out.status !== 'saved') throw { text: S.cardWords(out, first) };
           card.destroy();
           // A visit under 48 hours away: the hold on the new card now, with the bank's check if it asks.
-          return S.holdOnNewCard(ctx, booking.id, out).then(function (refused) {
-            unsecured = refused ? { before: booking.payment_status === 'hold_failed', fresh: true } : null;
+          var before = booking.payment_status === 'hold_failed';
+          return S.holdOnNewCard(ctx, booking.id, out, before).then(function (refused) {
+            unsecured = refused ? { before: before, fresh: true } : null;
             load();
           });
         });

@@ -76,8 +76,8 @@
     if (out.status === 'saved') {
       view('Your booking', 'Card ', 'saved.', 'Your new card is saved for this booking. Nothing is charged now.', visitLink());
       // A visit under 48 hours away: the hold on the new card now, as on /visit/.
-      S.holdOnNewCard(ctx(), id, out).then(function (refused) {
-        if (refused) root.replaceChild(S.newCardNote(el('a', { class: 'bk-link', href: visitLink().href, text: C.CARD_DECLINED.button })), root.children[1]);
+      S.holdOnNewCard(ctx(), id, out, note.before === true).then(function (refused) {
+        if (refused) root.replaceChild(S.newCardNote(el('a', { class: 'bk-link', href: S.cardLink(id), text: C.CARD_DECLINED.button })), root.children[1]);
       });
       return;
     }
