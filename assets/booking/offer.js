@@ -43,6 +43,7 @@
   var told = null;   // the server's own amounts for this booking, when they differed
   var chooser = null;
   var tick = null;
+  var another = false; // the client asked for another card: the offer opens on a new one
   var nowTerms = null; // what the client confirmed last
 
   function stopTick() { if (tick) { clearInterval(tick); tick = null; } }
@@ -87,8 +88,9 @@
     var box = el('div', { class: 'bk-box' });
     root.appendChild(box);
     S.unsettledCard({ ctx: ctx, id: id, container: box, siteKey: ctx.turnstile_site_key, r: r, onSettled: function (r2) { settled(id, r2, nowTerms); },
-      // Let go: this offer again, as the server has it now.
-      onLeave: function () { S.rememberPaying(null); load(); } });
+      // Let go: this offer again, as the server has it now, on a new card. Another
+      // time is the pro's to give, so it isn't offered here.
+      ways: ['card'], onLeave: function () { S.rememberPaying(null); another = true; load(); } });
     S.reveal(root, h);
   }
   // Once confirmed, the time is a booking waiting for its payment. A plain no
@@ -241,7 +243,7 @@
 
     var payment = deposit > 0 || credit ? 'setup' : 'payment';
     var plan = payment === 'payment' ? { mode: 'payment', amount: today } : { mode: 'setup' };
-    chooser = S.cardChooser({ ctx: ctx, me: me, plan: plan, onReverified: function () { load(); } });
+    chooser = S.cardChooser({ ctx: ctx, me: me, plan: plan, onReverified: function () { load(); }, another: another });
     box.appendChild(chooser.node);
 
     var agree = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input' });
@@ -265,10 +267,13 @@
       err.hidden = true;
       if (!agree.checked) { agreeErr.textContent = 'Almost there. Please tick the box to agree to ' + terms.policyName + "'s policies."; agreeErr.hidden = false; agree.focus(); return; }
       if ((offer.services || []).some(function (s) { return s.active === false; })) { err.textContent = proName() + ' no longer offers one of these services. Ask them for another time.'; err.hidden = false; return; }
-      if (!chooser.ready()) { err.textContent = words('card_incomplete'); err.hidden = false; return; }
+      // Said by the card field, with it on the screen.
+      if (!chooser.ready()) { chooser.say(words('card_incomplete')); S.keepInView(chooser.node, true); return; }
+      chooser.say('');
       confirm(ack, { tax: tax, today: today, mode: payment, terms: terms }, btn, err);
     });
-    S.reveal(root, h);
+    if (another) { another = false; var cardH = chooser.node.querySelector('.bk-h3'); S.reveal(cardH, cardH); }
+    else S.reveal(root, h);
   }
 
   function confirm(ack, m, btn, err) {

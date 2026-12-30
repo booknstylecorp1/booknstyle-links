@@ -528,8 +528,10 @@
     if (!said(text)) return;
     var box = el('div', { class: 'pf-desc' });
     var m = clamped(box, el('p', { text: said(text) }), 'pf-more');
-    rowMeasures.push(function () { if (li.isConnected) m(); });
+    var fits = function () { if (li.isConnected) m(); };
+    rowMeasures.push(fits);
     li.appendChild(box);
+    requestAnimationFrame(fits); // a row booking.js adds later is measured too
   }
   // "Read more" comes before the row's own tap (the page's and booking.js's), so it never opens the times.
   document.addEventListener('click', function (e) {

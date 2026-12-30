@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-5Z0XLGXv3z3m+WlQAdN/6sSOIblvPcipmAVD3nFYRpg='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-JL6VNXDN/4unmMOhhdfe7F3PRGrs3rpMCXsupfK2G/I='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -664,6 +664,8 @@
       if (started) return;
       started = true;
       loadBooking().then(function () {
+        // The page was drawn again while this loaded: the new one has its own booking, and there is never a second.
+        if (!list.isConnected) return new Promise(function () {});
         return window.BNSBook.start(page);
       }).then(function (ok) {
         gold.removeAttribute('aria-busy');
@@ -1198,11 +1200,12 @@
     var addService = function (s) {
       var li = document.createElement('li');
       if (s.id) { li.setAttribute('data-service-id', s.id); li.setAttribute('data-svc', s.id); }
+      if (s.categories !== undefined) li.setAttribute('data-craft', (s.categories && s.categories.name) || 'General');
       var left = document.createElement('span');
       left.className = 'svc-name';
       left.textContent = s.name;
       // As the app's row says it: "90 min · Hair".
-      var dur = s.categories !== undefined ? [s.duration_minutes ? s.duration_minutes + ' min' : '', (s.categories && s.categories.name) || 'General'].filter(Boolean).join(' · ') : duration(s.duration_minutes);
+      var dur = li.hasAttribute('data-craft') ? [s.duration_minutes ? s.duration_minutes + ' min' : '', li.getAttribute('data-craft')].filter(Boolean).join(' · ') : duration(s.duration_minutes);
       if (dur) {
         var d = document.createElement('span');
         d.className = 'svc-dur';

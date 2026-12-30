@@ -76,8 +76,8 @@
     if (out.status === 'saved') {
       view('Your booking', 'Card ', 'saved.', 'Your new card is saved for this booking. Nothing is charged now.', visitLink());
       // A visit under 48 hours away: the hold on the new card now, as on /visit/.
-      S.holdOnNewCard(ctx(), id, out).then(function (refused) {
-        if (refused) root.replaceChild(S.newCardNote(el('a', { class: 'bk-link', href: visitLink().href, text: C.CARD_DECLINED.button })), root.children[1]);
+      S.holdOnNewCard(ctx(), id, out, note.before === true).then(function (refused) {
+        if (refused) root.replaceChild(S.newCardNote(el('a', { class: 'bk-link', href: S.cardLink(id), text: C.CARD_DECLINED.button })), root.children[1]);
       });
       return;
     }
@@ -118,19 +118,19 @@
     else view('Your payment', "We're still ", 'checking.');
     var box = el('div', { class: 'bk-box' });
     root.appendChild(box);
-    S.unsettledCard({ ctx: ctx(), id: id, container: box, siteKey: siteKey, r: r, onSettled: settled, onLeave: leave });
+    S.unsettledCard({ ctx: ctx(), id: id, container: box, siteKey: siteKey, r: r, ways: /^\/visit\//.test(String(note.path || '')) ? ['card'] : ['card', 'time'], onSettled: settled, onLeave: leave });
   }
 
   // Let go for another card or another time: back to the page it was booked on.
   // That page puts back what this tab still has of it: the same time and what
-  // was typed, or with another time the service's times.
+  // was typed, or with another time the service's times. `open` tells it, once, which step to open on.
   function leave(how) {
     var link = backLink();
     if (!link) { settled({ kind: 'gone', code: 'released' }); return; }
     S.rememberPaying(null);
     var key = S.CHECKOUT_KEY + ':' + note.path;
     var kept = S.readJson('session', key);
-    if (kept && how === 'time') S.writeJson('session', key, Object.assign(kept, { slot: null }));
+    if (kept) S.writeJson('session', key, Object.assign(kept, how === 'time' ? { slot: null } : {}, { open: how }));
     location.replace(link.href);
   }
 
