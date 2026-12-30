@@ -6,7 +6,7 @@
 /* A service the client can tap */
 .bk-svc { cursor: pointer; flex-wrap: wrap; border-radius: 4px; transition: background-color .3s; }
 .bk-svc:hover { background: rgba(200, 149, 106, .04); }
-.bk-svc[aria-expanded="true"] { background: rgba(200, 149, 106, .06); }
+.bk-svc.is-open { background: rgba(200, 149, 106, .06); }
 .bk-svc > .svc-name, .bk-svc > .svc-price { pointer-events: none; }
 .bk-times { flex: 1 0 100%; min-width: 0; max-width: 100%; margin-top: 12px; cursor: default; animation: bk-in .45s var(--ease-out) both; }
 @keyframes bk-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -201,8 +201,34 @@ a.bk-link { display: inline-flex; align-items: center; }
 .bk-seeit { margin-top: 16px; }
 
 /* The open service sits inside its own soft panel, its words clear of the edge. */
-.services > li.bk-svc[aria-expanded="true"], .bk-svc[aria-expanded="true"] { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; border-radius: 16px; }
+.services > li.bk-svc.is-open { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; border-radius: 16px; }
 
 /* Who is booking, and Not you?, on one even line */
 .bk-who { display: flex; flex-wrap: wrap; align-items: center; column-gap: 9px; }
 .center > .bk-who { justify-content: center; }
+
+/* With pictures the row is a grid (index.html): the times go under both, the full width */
+.has-pics > .bk-svc > .bk-times { grid-column: 1 / -1; width: 100%; }
+/* The row is the target; its name is the button a keyboard or a screen reader finds */
+.bk-svc > .svc-name:focus { outline: none; }
+.bk-svc:has(> .svc-name:focus-visible) { outline: 2px solid var(--champ); outline-offset: 3px; }
+
+/* The one screen: a new client's short form, and each field's own line when something is wrong */
+.bk-whobox { margin-top: 22px; padding-top: 2px; border-top: 1px solid var(--line-soft); }
+.bk-whobox > .bk-h, .bk-whobox .bk-step > .bk-h:first-child { margin-top: 20px; }
+.bk-whobox .bk-why { margin-top: 12px; }
+.bk-whobox > .bk-who { margin: 8px 0 0; }
+.bk-guest .bk-field > .bk-help { margin-top: 6px; }
+.bk-input[aria-invalid="true"] { border-color: var(--danger); }
+.bk-check-input[aria-invalid="true"] { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: 4px; }
+.bk-field-err { margin: 6px 0 0; font-size: 13px; }
+.bk-haveline { margin-top: 4px; }
+.bk-haveline .bk-link { font-size: 13px; padding: 0; }
+.bk-box > .bk-link { padding-left: 0; }
+/* A note for the pro: one quiet line until it is wanted */
+.bk-notebox { margin-top: 18px; }
+.bk-notebox summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 600; color: var(--champ-l); }
+.bk-notebox summary::-webkit-details-marker { display: none; }
+.bk-notebox summary::before { content: "+"; font: 400 20px/1 var(--sans); }
+.bk-notebox[open] summary::before { content: "\2212"; }
+.bk-terms-line { margin-top: 8px; }

@@ -11,6 +11,7 @@ import path from 'node:path';
 
 export const BOOKING_FILES = [
   'assets/booking/booking.js',
+  'assets/booking/pictures.js',
   'assets/booking/visit.js',
   'assets/booking/offer.js',
   'assets/booking/visit-config.js',
@@ -70,6 +71,8 @@ export function paymentProblems(js) {
   if (!/paymentMethodTypes:\s*\['card'\]/.test(js)) problems.push('the card field is not cards only');
   if (!/applePay:\s*'never'/.test(js) || !/googlePay:\s*'never'/.test(js)) problems.push('the card field can show a wallet');
   if (/paymentMethodTypes:\s*\[[^\]]*(link|us_bank_account|cashapp|affirm|klarna)/.test(js)) problems.push('the card field allows more than cards');
+  // The same value the server gives the payment; the money is never only held here.
+  if (!/captureMethod = 'automatic'/.test(js) || /captureMethod\s*[:=]\s*['"]manual/.test(js)) problems.push('the card field is not set to take the payment right away');
   if (!/'https:\/\/js\.stripe\.com\/v3\/'/.test(js)) problems.push('Stripe.js is not loaded from js.stripe.com');
   return problems;
 }

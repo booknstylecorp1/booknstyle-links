@@ -204,6 +204,16 @@
     not_updatable: "This booking's card can't be changed right now.",
     mismatch: "This card doesn't match this booking. Please try again.",
     offer_not_yours: 'This booking was sent to someone else.',
+    // A new client with no code (379), and where the page moves to the emailed code instead.
+    bad_email: 'Please check your email address.',
+    bad_phone: 'Please enter a US phone number with 10 digits.',
+    needs_code: 'This email already has a BookNStyle account. Enter the 6-digit code we just emailed you to finish booking. Everything you typed is still here.',
+    guest_off: 'Please confirm your email to finish booking. We just emailed you a 6-digit code. Everything you typed is still here.',
+    account_refused: "We can't book with these details. If you have a BookNStyle account, confirm its email with a code below. For help, email support@booknstyle.com.",
+    use_code: 'To go on, confirm the email of your account with a code below. Your time and details are still here.',
+    code_first: 'Enter the code we emailed you first.',
+    credit_found: 'Good news: your booking credit covers the booking fee. Please check the details below and book again.',
+    id_photo_failed: "We couldn't add that photo. Please try another.",
     generic: 'Something went wrong. Please try again.'
   };
   // Refusals whose way on is the app: a "Get the app" link shows under them.
@@ -438,6 +448,8 @@
     // web-signin-code: our own email codes (server change 11)
     sendCode: function (email, token) { return call('web-signin-code', { action: 'send', mode: 'web', email: email, turnstile_token: token || null }); },
     verifyCode: function (email, code) { return call('web-signin-code', { action: 'verify', mode: 'web', email: email, code: code }); },
+    // A new client with no code (379): their details once, on Book.
+    guest: function (b) { return call('web-signin-code', Object.assign({ action: 'guest' }, b)); },
     saveProfile: function (b) { return call('web-signin-code', Object.assign({ action: 'details' }, b), { auth: true }); },
     // The app's own server steps, unchanged: the one free reschedule and Report a problem.
     reschedule: function (id, startIso) { return call('reschedule-booking', { appointment_id: id, new_start_at: startIso }, { auth: true }); },
@@ -515,6 +527,8 @@
   // ---------------------------------------------------------------------
   // Sign-in by email code (section 7). Used by booking and by /visit/.
   // opts: { container, siteKey (or a function answering it), onSignedIn(info), heading, onChange(email), saved }
+  // On the booking card, in place of the new client form, also: why (the reason, at the top), sent (the server
+  // already emailed the code), send (ask for one at once), verifyLabel, onOther (Use another email goes back to the form).
   // ---------------------------------------------------------------------
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   function signInCard(opts) {
@@ -532,12 +546,14 @@
     var codeLabel = el('label', { class: 'bk-label', for: 'bk-code', text: '6-digit code' });
     var codeHelp = el('p', { id: 'bk-code-help', class: 'bk-help' });
     var codeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
-    var verifyBtn = el('button', { type: 'button', class: 'btn btn--gold btn--block', text: 'Continue' });
+    var verifyLabel = opts.verifyLabel || 'Continue';
+    var verifyBtn = el('button', { type: 'button', class: 'btn btn--gold btn--block bk-verify', text: verifyLabel });
     var resendBtn = el('button', { type: 'button', class: 'bk-link', text: 'Send a new code', disabled: true });
     var otherBtn = el('button', { type: 'button', class: 'bk-link', text: 'Use another email' });
     var codeStep = el('div', { class: 'bk-step', hidden: true }, [codeHelp, codeLabel, codeIn, codeErr, verifyBtn, el('div', { class: 'bk-links' }, [resendBtn, otherBtn])]);
 
     box.appendChild(h);
+    if (opts.why) box.appendChild(el('p', { class: 'bk-notice bk-why', role: 'alert', text: opts.why }));
     box.appendChild(lead);
     box.appendChild(emailStep);
     box.appendChild(codeStep);
@@ -571,15 +587,18 @@
         if (!res.ok) { resendBtn.disabled = codeStep.hidden; showErr(codeStep.hidden ? emailErr : codeErr, res); return; }
         email = value;
         if (opts.onChange) opts.onChange(email, 'code');
-        // The same answer for every email (section 7): it never says whether an account exists.
-        codeHelp.textContent = 'We sent a code to ' + email + '. It works for 10 minutes. Check your inbox, then come back here.';
-        emailStep.hidden = true;
-        lead.hidden = true;
-        codeStep.hidden = false;
-        codeIn.value = '';
-        startResendClock();
-        codeIn.focus();
+        codeSent();
       });
+    }
+    function codeSent() {
+      // The same answer for every email (section 7): it never says whether an account exists.
+      codeHelp.textContent = 'We sent a code to ' + email + '. It works for 10 minutes. Check your inbox, then come back here.';
+      emailStep.hidden = true;
+      lead.hidden = true;
+      codeStep.hidden = false;
+      codeIn.value = '';
+      startResendClock();
+      codeIn.focus({ preventScroll: true });
     }
     function verify() {
       codeErr.hidden = true;
@@ -589,7 +608,7 @@
       verifyBtn.textContent = 'Checking';
       API.verifyCode(email, code).then(function (res) {
         verifyBtn.disabled = false;
-        verifyBtn.textContent = 'Continue';
+        verifyBtn.textContent = verifyLabel;
         if (!res.ok || !res.data || !res.data.session) { showErr(codeErr, res); codeIn.select(); return; }
         API.count('code_entered');
         var s = res.data.session;
@@ -614,6 +633,7 @@
     codeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); verify(); } });
     resendBtn.addEventListener('click', send);
     otherBtn.addEventListener('click', function () {
+      if (opts.onOther) { clearInterval(resendTimer); opts.onOther(); return; }
       codeStep.hidden = true;
       emailStep.hidden = false;
       lead.hidden = false;
@@ -630,8 +650,9 @@
       lead.hidden = true;
       codeStep.hidden = false;
       resendBtn.disabled = false;
-    }
-    return { focus: function () { (codeStep.hidden ? emailIn : codeIn).focus(); } };
+    } else if (opts.sent && email) codeSent();
+    else if (opts.send && email) send();
+    return { focus: function () { var n = codeStep.hidden ? emailIn : codeIn; n.focus({ preventScroll: true }); return n; } };
   }
 
   // A brand new account: first name, last name, state and the 18+ box,
@@ -657,12 +678,15 @@
     node.appendChild(document.createTextNode(rest));
     return node;
   }
-  function newClientCard(container, onDone) {
+  // have: what the client typed already ({ first, last, state }), never asked again.
+  function newClientCard(container, onDone, have) {
+    have = have || {};
     var box = clear(container);
-    var first = el('input', { id: 'bk-first', class: 'bk-input', autocomplete: 'given-name', required: true });
-    var last = el('input', { id: 'bk-last', class: 'bk-input', autocomplete: 'family-name', required: true });
+    var first = el('input', { id: 'bk-first', class: 'bk-input', autocomplete: 'given-name', required: true, value: have.first || '' });
+    var last = el('input', { id: 'bk-last', class: 'bk-input', autocomplete: 'family-name', required: true, value: have.last || '' });
     var state = el('select', { id: 'bk-state', class: 'bk-input', autocomplete: 'address-level1', required: true }, [el('option', { value: '', text: 'Choose your state' })]);
     C.US_STATES.forEach(function (s) { state.appendChild(el('option', { value: s[0], text: s[1] })); });
+    if (have.state) state.value = have.state;
     var age = el('input', { id: 'bk-age', type: 'checkbox', class: 'bk-check-input' });
     var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
     var btn = el('button', { type: 'button', class: 'btn btn--gold btn--block', text: 'Continue' });
@@ -697,6 +721,99 @@
   }
 
   // ---------------------------------------------------------------------
+  // A new client with no code (379, the owner's ask of Dec 30 2026): one short
+  // form on the booking card. Sent once, on Book (API.guest).
+  // ---------------------------------------------------------------------
+  // The server's own rule (_shared/webGuest.ts usPhone): "(518) 555-0123", or null.
+  function usPhone(v) {
+    if (typeof v !== 'string' || v.length > 40 || !/^[\d\s().+-]+$/.test(v)) return null;
+    var d = v.replace(/\D/g, '');
+    if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
+    if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(d) || /^.11/.test(d)) return null;
+    return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6);
+  }
+  var GUEST_TERMS = NEW_CLIENT_TERMS.replace('By continuing,', 'By booking,');
+  // o: { typed (kept by the caller: first, last, email, phone, state, age), onType(), onCode() }
+  function guestForm(o) {
+    var typed = o.typed;
+    var fields = {};
+    function field(name, label, input, help) {
+      var err = el('p', { id: input.id + '-err', class: 'bk-err bk-field-err', role: 'alert', hidden: true });
+      var helpId = help ? input.id + '-help' : '';
+      if (helpId) input.setAttribute('aria-describedby', helpId);
+      var f = fields[name] = { input: input, err: err, helpId: helpId };
+      var put = function () { typed[name] = input.type === 'checkbox' ? input.checked : input.value; if (!err.hidden && !problem(name)) say(f, ''); o.onType(); };
+      input.addEventListener('input', put);
+      input.addEventListener('change', put);
+      return el('div', { class: 'bk-field' }, [label ? el('label', { class: 'bk-label', for: input.id, text: label }) : null, input, help ? el('p', { id: helpId, class: 'bk-help', text: help }) : null, err]);
+    }
+    function say(f, text) {
+      f.err.textContent = text;
+      f.err.hidden = !text;
+      if (text) f.input.setAttribute('aria-invalid', 'true'); else f.input.removeAttribute('aria-invalid');
+      var by = [f.helpId, text ? f.err.id : ''].filter(Boolean).join(' ');
+      if (by) f.input.setAttribute('aria-describedby', by); else f.input.removeAttribute('aria-describedby');
+    }
+    function problem(name) {
+      var v = String(typed[name] || '').trim();
+      if (name === 'first') return v ? '' : 'Please enter your first name.';
+      if (name === 'last') return v ? '' : 'Please enter your last name.';
+      if (name === 'email') return EMAIL.test(v) && v.length <= 254 ? '' : v ? words('bad_email') : 'Please enter your email.';
+      if (name === 'phone') return usPhone(v) ? '' : v ? words('bad_phone') : 'Please enter your phone number.';
+      if (name === 'state') return v ? '' : 'Please choose your state.';
+      return typed.age === true ? '' : C.AGE_MISSING;
+    }
+    var first = el('input', { id: 'bk-first', class: 'bk-input', name: 'given-name', autocomplete: 'given-name', autocapitalize: 'words', enterkeyhint: 'next', maxlength: '80', required: true, value: typed.first || '' });
+    var last = el('input', { id: 'bk-last', class: 'bk-input', name: 'family-name', autocomplete: 'family-name', autocapitalize: 'words', enterkeyhint: 'next', maxlength: '80', required: true, value: typed.last || '' });
+    var email = el('input', { id: 'bk-email', class: 'bk-input', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'next', maxlength: '254', required: true, value: typed.email || '' });
+    var phone = el('input', { id: 'bk-phone', class: 'bk-input', type: 'tel', name: 'tel', autocomplete: 'tel', inputmode: 'tel', enterkeyhint: 'done', maxlength: '40', required: true, value: typed.phone || '' });
+    phone.addEventListener('blur', function () { var nice = usPhone(phone.value); if (nice) { phone.value = nice; typed.phone = nice; } });
+    var state = el('select', { id: 'bk-state', class: 'bk-input', name: 'state', autocomplete: 'address-level1', required: true }, [el('option', { value: '', text: 'Choose your state' })]);
+    C.US_STATES.forEach(function (s) { state.appendChild(el('option', { value: s[0], text: s[1] })); });
+    state.value = typed.state || '';
+    var age = el('input', { id: 'bk-age', type: 'checkbox', class: 'bk-check-input', checked: typed.age === true });
+    var code = el('button', { type: 'button', class: 'bk-link bk-have', text: 'Sign in with a code' });
+    code.addEventListener('click', o.onCode);
+    var form = el('form', { class: 'bk-guest', novalidate: true, 'aria-label': 'Your details' }, [
+      el('h3', { class: 'bk-h3', text: 'Your details' }),
+      el('div', { class: 'bk-row2' }, [field('first', 'First name', first), field('last', 'Last name', last)]),
+      field('email', 'Email', email),
+      field('phone', 'Phone', phone, 'So your pro can reach you about this visit.'),
+      field('state', 'State you live in', state)
+    ]);
+    var ageErr = field('age', '', age);
+    form.appendChild(el('label', { class: 'bk-check', for: 'bk-age' }, [age, el('span', {}, [el('strong', { text: C.AGE_LABEL }), linkWords(el('span', { class: 'bk-help' }), C.AGE_HELPER, { 'Terms of Service': TERMS_URL })])]));
+    form.appendChild(ageErr);
+    form.appendChild(el('p', { class: 'bk-help bk-haveline' }, ['Have a BookNStyle account? ', code]));
+    // The keyboard's Next and Done keys: on to the next field, never a half filled Book.
+    var order = [first, last, email, phone];
+    form.addEventListener('keydown', function (e) {
+      var i = e.key === 'Enter' && !e.isComposing ? order.indexOf(e.target) : -1;
+      if (i < 0) return;
+      e.preventDefault();
+      if (order[i + 1]) order[i + 1].focus(); else e.target.blur();
+    });
+    form.addEventListener('submit', function (e) { e.preventDefault(); });
+    return {
+      node: form,
+      // Every missing or wrong field says so beside it. Answers the first one, or null.
+      check: function () {
+        var bad = null;
+        ['first', 'last', 'email', 'phone', 'state', 'age'].forEach(function (name) {
+          var text = problem(name);
+          say(fields[name], text);
+          if (text && !bad) bad = fields[name].input;
+        });
+        return bad;
+      },
+      say: function (name, text) { say(fields[name], text); return fields[name].input; },
+      values: function () {
+        return { email: email.value.trim().toLowerCase(), phone: usPhone(phone.value), first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: age.checked };
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------------
   // The card field and saved cards
   // ---------------------------------------------------------------------
   var STRIPE_APPEARANCE = {
@@ -722,6 +839,8 @@
     if (opts.mode === 'payment') {
       opts.amount = Math.max(1, Math.round(Number(plan.amount) || 0));
       opts.setupFutureUsage = 'off_session';
+      // The server's own value for this payment (web-booking-pay): Stripe asks that the two match. Never manual.
+      opts.captureMethod = 'automatic';
     }
     return opts;
   }
@@ -732,14 +851,17 @@
       var elements = stripe.elements(elementsOptions(plan));
       var element = elements.create('payment', CARD_ELEMENT_OPTIONS);
       var complete = false;
-      element.on('change', function (e) { complete = !!(e && e.complete); });
+      var out = {};
+      element.on('change', function (e) { complete = !!(e && e.complete); if (complete && out.onComplete) out.onComplete(); });
       element.mount(container);
-      return {
+      return Object.assign(out, {
         stripe: stripe,
         elements: elements,
         element: element,
         plan: plan,
         complete: function () { return complete; },
+        // Stripe marks its own unfinished fields.
+        check: function () { try { var p = elements.submit(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* the words under the field say it */ } },
         token: function () {
           return elements.submit().then(function (r) {
             if (r && r.error) return { error: r.error };
@@ -747,7 +869,7 @@
           });
         },
         destroy: function () { try { element.destroy(); } catch (e) { /* gone */ } }
-      };
+      });
     });
   }
 
@@ -961,7 +1083,9 @@
   // ---------------------------------------------------------------------
   function cardChooser(o) {
     var saved = (o.me && Array.isArray(o.me.saved_cards) ? o.me.saved_cards : []).filter(function (c) { return c && c.id && c.last4; });
-    var fresh = sessionIsFresh();
+    // A guest (379): the server gives these cards to the browser that made the booking and to nobody else,
+    // and a code would end that browser's guest part, so they are offered as they are.
+    var fresh = sessionIsFresh() || !!(o.me && o.me.guest === true);
     var cards = fresh ? saved : [];
     var choice = cards.length ? cards[0].id : 'new';
     var field = null;
@@ -986,6 +1110,7 @@
         // Drawn again meanwhile (the amounts changed): this one is not used.
         if (gone) { card.destroy(); return; }
         field = card;
+        card.onComplete = function () { cardErr.hidden = true; };
       }, function () {
         mounted = false;
         clear(fieldBox);
@@ -1006,9 +1131,16 @@
       node.appendChild(radios);
     }
     node.appendChild(fieldBox);
+    var cardErr = el('p', { class: 'bk-err bk-field-err', role: 'alert', hidden: true });
+    node.appendChild(cardErr);
     if (choice === 'new') mount();
     return {
       node: node,
+      // What this card was made for, so a card drawn again can keep it with what is typed in it.
+      plan: JSON.stringify(o.plan),
+      offers: cardOffers(o),
+      typed: function () { return choice === 'new' && !!(field && field.complete()); },
+      say: function (text) { cardErr.textContent = text || ''; cardErr.hidden = !text; if (text && choice === 'new' && field) field.check(); },
       ready: function () { return choice !== 'new' || !!(field && field.complete()); },
       // { saved_card } or { confirmation_token } for the payment function, or { error }.
       token: function () {
@@ -1019,6 +1151,10 @@
       },
       destroy: function () { gone = true; if (field) { field.destroy(); field = null; } }
     };
+  }
+  // The saved cards a card field would offer, to tell whether one drawn before still fits.
+  function cardOffers(o) {
+    return JSON.stringify([sessionIsFresh() || !!(o.me && o.me.guest === true), ((o.me && Array.isArray(o.me.saved_cards) && o.me.saved_cards) || []).filter(function (c) { return c && c.id && c.last4; }).map(function (c) { return c.id; })]);
   }
   function cardName(brand, last4) { return (brand ? brand.charAt(0).toUpperCase() + brand.slice(1) : 'Card') + ' ending in ' + last4; }
 
@@ -1370,8 +1506,12 @@
       seed: C.newVisitSeed(),
       order: null,
       saved: readJson('session', CHECKOUT_KEY + ':' + location.pathname) || {},
-      places: []
+      places: [],
+      typed: {},            // a new client's form as typed (this tab only; the 18 or older box never outlives the page)
+      agreed: null,         // the words the client ticked the box for, so a card drawn again with the same words keeps the tick
+      idBlob: null          // an ID photo picked before there is a sign-in to send it with
     };
+    B.typed = Object.assign({}, B.saved.typed || {});
     // What to put back after a reload: the day, time and pro, once.
     B.restore = B.saved.svc ? { svc: B.saved.svc, day: B.saved.day, slot: B.saved.slot, pro: B.saved.pro } : null;
     var isShop = page.kind === 'shop';
@@ -1381,6 +1521,8 @@
     var list = isShop ? document.getElementById('shop-menu') : document.getElementById('services');
     var gold = isShop ? document.getElementById('shop-book') : document.getElementById('pro-book');
 
+    // A tap on a service's picture opens the picture (pictures.js), never the times.
+    function onPicture(e) { return !!(e.target && e.target.closest && e.target.closest('button.svc-pic')); }
     // The panel the steps after a time live in, right after the services.
     var panel = el('section', { id: 'bk-panel', class: 'bk-panel', hidden: true, 'aria-label': 'Book' });
     var detailsBox = el('div', { id: 'bk-details', class: 'bk-box', hidden: true });
@@ -1391,7 +1533,7 @@
     anchor.parentNode.insertBefore(panel, anchor.nextSibling);
     // While a payment is unsettled, a tap on a service or a time leads to it.
     function toUnsettled(e) {
-      if (!B.unsettled || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+      if (!B.unsettled || onPicture(e) || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
       e.stopPropagation();
       reveal(panel);
@@ -1406,7 +1548,9 @@
         pro: B.slot && B.slot.pro ? B.slot.pro.proId : null,
         email: B.saved.email || null,
         stage: B.saved.stage || null,
-        note: B.saved.note || null
+        why: B.saved.why || null,
+        note: B.saved.note || null,
+        typed: { first: B.typed.first || '', last: B.typed.last || '', email: B.typed.email || '', phone: B.typed.phone || '', state: B.typed.state || '' }
       };
       B.saved = keep;
       writeJson('session', CHECKOUT_KEY + ':' + location.pathname, keep);
@@ -1518,16 +1662,17 @@
           var s = key && B.hidden[key] ? null : (key && services.filter(function (x) { return x.key === key; })[0]) || (byName[nm] && byName[nm].shift());
           if (!s) {
             // A service the server would refuse: never shown, never tapped.
-            if ((key && B.hidden[key]) || B.hiddenNames[nm]) { li.hidden = true; li.setAttribute('aria-hidden', 'true'); li.removeAttribute('tabindex'); li.removeAttribute('role'); }
+            if ((key && B.hidden[key]) || B.hiddenNames[nm]) { li.hidden = true; li.setAttribute('aria-hidden', 'true'); var off = nameNode; if (off) { off.removeAttribute('tabindex'); off.removeAttribute('role'); } }
             return;
           }
           li.classList.add('bk-svc');
-          li.setAttribute('role', 'button');
-          li.setAttribute('tabindex', '0');
-          li.setAttribute('aria-expanded', 'false');
-          li.setAttribute('aria-label', 'Choose ' + s.name);
-          li.addEventListener('click', function (e) { if (e.target.closest('.bk-times')) return; pick(s, li); });
-          li.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === li) { e.preventDefault(); pick(s, li); } });
+          s.opener = nameNode;
+          nameNode.setAttribute('role', 'button');
+          nameNode.setAttribute('tabindex', '0');
+          nameNode.setAttribute('aria-expanded', 'false');
+          nameNode.setAttribute('aria-label', 'Choose ' + s.name + (s.duration ? ', ' + durationText(s.duration) : ''));
+          li.addEventListener('click', function (e) { if (e.target.closest('.bk-times') || onPicture(e)) return; pick(s, li); });
+          li.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === nameNode) { e.preventDefault(); pick(s, li); } });
           s.li = li;
           li.removeAttribute('data-app-only');
           // A shop item some pros were left out of: its range from the pros left.
@@ -1591,9 +1736,11 @@
 
     // ---- Step 2: date strip and open times, in place under the service --
     var services = [];
-    function pick(s, li) {
+    function opened(s, on) { s.li.classList.toggle('is-open', on); s.opener.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+    // byPage: the only service's times, shown before any tap.
+    function pick(s, li, byPage) {
       if (B.svc === s && li.querySelector('.bk-times')) return;
-      services.forEach(function (x) { if (x.li) { x.li.setAttribute('aria-expanded', 'false'); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
+      services.forEach(function (x) { if (x.li) { opened(x, false); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
       if (B.restore && B.restore.svc !== s.key) B.restore = null;
       B.svc = s;
       B.idPath = null;
@@ -1601,9 +1748,9 @@
       B.dayIndex = 0;
       B.days = [];
       B.daysShown = DAYS_SHOWN;
-      li.setAttribute('aria-expanded', 'true');
+      opened(s, true);
       hideAfterTimes();
-      API.count('service_chosen');
+      if (!byPage) API.count('service_chosen');
       var times = el('div', { class: 'bk-times', role: 'group', 'aria-label': 'Choose a day and time for ' + s.name });
       li.appendChild(times);
       if (s.inApp) {
@@ -1613,7 +1760,7 @@
         if (go) times.appendChild(go);
         return;
       }
-      remember();
+      if (!byPage) remember();
       return loadDays(times);
     }
 
@@ -1716,7 +1863,7 @@
       box.appendChild(grid);
       grid.appendChild(placeholderTimes());
       var sel = B.days[B.dayIndex];
-      if (sel) setTimeout(function () { try { strip.children[B.dayIndex].scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* fine */ } }, 0);
+      if (sel) setTimeout(function () { var d = strip.children[B.dayIndex]; if (d) strip.scrollLeft = d.offsetLeft - strip.offsetLeft - (strip.clientWidth - d.offsetWidth) / 2; }, 0); // the strip only: the page never moves
       if (!sel || !sel.open) { clear(grid); grid.appendChild(el('p', { class: 'bk-help', text: 'Closed this day. Please pick another day.' })); return; }
       openTimesFor(sel).then(function (slots) {
         clear(grid);
@@ -1808,10 +1955,9 @@
       detailsBox.hidden = true;
       reviewBox.hidden = true;
       stopTimer();
-      dropCard();
     }
 
-    // ---- Step 3: your details (email and code) -------------------------
+    // ---- Step 3: the one screen, or the email and code -----------------
     function timeChosen(slot, quiet) {
       B.restore = null;
       B.slot = slot;
@@ -1824,16 +1970,29 @@
         detailsBox.hidden = true;
         return toReview(quiet);
       }
+      if (guestsWelcome()) return toReview(quiet);
       askEmail(quiet);
     }
+    // A new client books with their email and phone, no code (379): the server's answer in the context.
+    function guestsWelcome() { return !!(B.ctx && B.ctx.guest === true); }
     // Signed in: the client's own facts and the pro's tax, then the review
     // card. The card never shows without the tax read: a total that leaves
     // the tax out is never shown as the total.
     function toReview(quiet) {
+      if (!session && guestsWelcome()) {
+        return taxReady().then(function (ok) {
+          if (!ok) { stuck(function () { toReview(quiet); }); return; }
+          showReview(quiet);
+          // Back after a reload while waiting for the code (Instagram, when the client goes to Mail).
+          if (B.saved.stage === 'code' && B.saved.email) toCode({ why: B.saved.why, resumed: true });
+        });
+      }
       return Promise.all([loadMe(), taxReady()]).then(function (r) {
         if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
         if (B.me.needs_details) { moreDetails(); return; }
         if (!r[1]) { stuck(function () { toReview(quiet); }); return; }
+        // A guest's browser whose email has to be proven now: the code, in place.
+        if (B.block && B.me.guest === true && codeInstead(B.block.code)) { guestToCode(B.block.code, { status: 403, data: { code: B.block.code } }); return; }
         showReview(quiet);
       });
     }
@@ -1867,20 +2026,18 @@
       return ways === 'cash_only' ? 'cash' : ways === 'card_only' ? 'card' : s.mode;
     }
     function askEmail(quiet) {
+      B.agreed = null;
       detailsBox.hidden = false;
       reviewBox.hidden = true;
       signInCard({
         container: detailsBox,
         siteKey: B.ctx.turnstile_site_key,
-        saved: { email: B.saved.email, stage: B.saved.stage },
+        saved: { email: B.saved.email || B.typed.email || lastEmail, stage: B.saved.stage },
         onChange: function (email, stage) { B.saved.email = email; B.saved.stage = stage; remember(); },
         onSignedIn: function (info) {
           B.saved.stage = null;
           remember();
-          if (info.newAccount) {
-            newClientCard(detailsBox, function () { toReview(); });
-            return;
-          }
+          if (info.newAccount) { knownDetails(function () { toReview(); }); return; }
           toReview();
         }
       });
@@ -1892,7 +2049,7 @@
         if (!res.ok || !res.data) { if (res.status === 401) setSession(null); return false; }
         B.me = res.data;
         var stop = B.me.stop;
-        B.block = stop && stop.code !== 'needs_details' ? { text: stop.message || words(stop.code), app: !!IN_THE_APP[stop.code] } : r[1] ? { text: C.bookingBlockMessage(r[1]), app: false } : null;
+        B.block = stop && stop.code !== 'needs_details' ? { code: stop.code, text: stop.message || words(stop.code), app: !!IN_THE_APP[stop.code] } : r[1] ? { code: r[1] === 'restricted' ? 'client_restricted' : '', text: C.bookingBlockMessage(r[1]), app: false } : null;
         applyPriceDisplay();
         return true;
       });
@@ -1976,19 +2133,28 @@
       resetPriceDisplay();
       B.saved.email = null;
       B.saved.stage = null;
+      B.typed = {};
+      B.agreed = null;
+      B.idBlob = null;
+      B.saved.note = null;
       remember();
-      askEmail();
+      if (guestsWelcome()) toReview(); else askEmail();
     }
+    function homeState() { return isShop ? shopPage.shop.state || '' : (B.place && B.place.state) || ''; }
+    // The state where the visit is, until the client says another one.
+    function guestTyped() { if (!B.typed.state) { var st = homeState(); if (C.US_STATES.some(function (x) { return x[0] === st; })) B.typed.state = st; } return B.typed; }
+    function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, ack.lines, B.factsKey]); }
 
     // notice: a code whose words go at the top (the amounts just changed, say).
     function showReview(quiet, notice) {
+      var guest = !session;
       detailsBox.hidden = true;
       clear(detailsBox);
       reviewBox.hidden = false;
-      clear(reviewBox);
-      dropCard();
       // A client who can't book right now hears it before the card.
       if (B.block) {
+        dropCard();
+        clear(reviewBox);
         reviewBox.appendChild(whoLine('Booking as', notYou));
         reviewBox.appendChild(el('p', { class: 'bk-notice', role: 'status', text: B.block.text }));
         if (B.block.app) reviewBox.appendChild(appLine() || el('span'));
@@ -2001,12 +2167,13 @@
       var ack = B.ack = B.serverWords[wordsKey(f.serviceId)] || buildAck(f);
       var credit = m.credit;
       var name = isShop ? (f.proName ? f.proName + ' at ' + shopPage.shop.name : shopPage.shop.name) : B.ctx.pro.name;
+      var top = document.createDocumentFragment(); // above the card field
+      var end = document.createDocumentFragment(); // below it
 
+      // What and when.
       var h = el('h2', { class: 'bk-h', text: 'Review and book' });
-      reviewBox.appendChild(h);
-      if (notice) reviewBox.appendChild(el('p', { class: 'bk-notice', role: 'status', text: words(notice) }));
-      reviewBox.appendChild(whoLine('Booking as', notYou));
-      if (B.me && B.me.is_pro) reviewBox.appendChild(el('p', { class: 'bk-help', text: 'Signed in as a pro. You are booking as a client.' }));
+      top.appendChild(h);
+      if (notice) { B.agreed = null; top.appendChild(el('p', { class: 'bk-notice', role: 'status', text: words(notice) })); }
       var sum = el('dl', { class: 'bk-sum' });
       function row(label, value, sub) {
         sum.appendChild(el('dt', { text: label }));
@@ -2018,14 +2185,15 @@
       var place = isShop ? null : B.place;
       var area = isShop ? [shopPage.shop.city, shopPage.shop.state].filter(Boolean).join(', ') : (place && place.area) || '';
       if (area) row('Where', area, 'The full address shows once you book.');
-      reviewBox.appendChild(sum);
-      reviewBox.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
+      top.appendChild(sum);
+      top.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
 
       // Card or in person, when the pro takes both (225), the app's choice.
-      if (payOptions() === 'both' && f.mode !== 'deposit') reviewBox.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; showReview(true); }));
+      if (payOptions() === 'both' && f.mode !== 'deposit') top.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; showReview(true); }));
 
       // The money, itemized (section 2, step 4), from the facts above. The
       // server decides every amount and checks them again before any charge.
+      // A new client's own state isn't known yet: the total with the fee in it always shows.
       var taxCents = taxFor(f);
       var withTax = C.formatUsd(f.priceCents + taxCents);
       var note = isShop
@@ -2033,24 +2201,29 @@
         : f.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(m.fee), creditCoversFee: credit, chosen: payOptions() === 'both' })
           : f.mode === 'deposit' ? C.depositPayNote({ deposit: C.formatUsd(f.depositCents) })
             : C.cardHoldNote({ price: withTax, creditCoversFee: credit });
-      reviewBox.appendChild(moneyBox({ mode: f.mode, priceCents: f.priceCents, taxCents: taxCents, taxLabel: taxLabel(), depositNow: m.depositNow, restHeld: isShop,
-        fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: note }));
-      if (B.me && B.me.voucher_note) reviewBox.appendChild(el('p', { class: 'bk-note', text: B.me.voucher_note }));
+      top.appendChild(moneyBox({ mode: f.mode, priceCents: f.priceCents, taxCents: taxCents, taxLabel: taxLabel(), depositNow: m.depositNow, restHeld: isShop,
+        fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: guest || priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: note }));
+      if (B.me && B.me.voucher_note) top.appendChild(el('p', { class: 'bk-note', text: B.me.voucher_note }));
 
-      var pol = policyBox(isShop ? 'Shop policy' : 'Policies', ack, m.fee, credit);
-      reviewBox.appendChild(pol.node);
-
-      // A note for the pro (optional).
-      var noteIn = el('textarea', { id: 'bk-note', class: 'bk-input', rows: '2', maxlength: '500', value: B.saved.note || '' });
-      noteIn.addEventListener('input', function () { B.saved.note = noteIn.value; remember(); });
-      reviewBox.appendChild(el('label', { class: 'bk-label', for: 'bk-note', text: 'Note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name) + ' (optional)' }));
-      reviewBox.appendChild(noteIn);
+      // Who is booking: a new client's short form, or the sign-in this browser has.
+      var who = el('div', { class: 'bk-whobox' });
+      var form = null;
+      function whoIsBooking() {
+        who.appendChild(whoLine('Booking as', notYou));
+        if (B.me && B.me.is_pro) who.appendChild(el('p', { class: 'bk-help', text: 'Signed in as a pro. You are booking as a client.' }));
+      }
+      function drawForm() {
+        form = guestForm({ typed: guestTyped(), onType: remember, onCode: function () { toCode({}); } });
+        clear(who).appendChild(form.node);
+      }
+      if (guest) drawForm(); else whoIsBooking();
+      top.appendChild(who);
 
       // ID photo, only when the pro requires it (kept if the card is drawn again).
       if (!isShop && B.ctx.pro.requires_id) {
         var idBox = el('div', { class: 'bk-id' });
         var idIn = el('input', { id: 'bk-id', type: 'file', accept: 'image/jpeg,image/png,image/heic,image/heif,image/webp', class: 'bk-file' });
-        var idState = el('p', { class: 'bk-help', role: 'status', text: B.idPath ? 'ID photo added.' : '' });
+        var idState = el('p', { class: 'bk-help', role: 'status', text: B.idPath || B.idBlob ? 'ID photo added.' : '' });
         idBox.appendChild(el('h3', { class: 'bk-h3', text: C.ID_PHOTO_ROW_TITLE }));
         idBox.appendChild(el('p', { class: 'bk-help', text: C.ID_PHOTO_CARD_TEXT }));
         idBox.appendChild(idIn);
@@ -2060,38 +2233,76 @@
         idIn.addEventListener('change', function () {
           var file = idIn.files && idIn.files[0];
           if (!file) return;
-          idState.textContent = 'Uploading';
-          uploadIdPhoto(file).then(function (path) { B.idPath = path; idState.textContent = 'ID photo added.'; }, function () { B.idPath = null; idState.textContent = "We couldn't add that photo. Please try another."; });
+          idState.textContent = session ? 'Uploading' : 'Adding';
+          // With no sign-in yet it stays on this phone, and goes with Book.
+          redrawIdPhoto(file).then(function (blob) {
+            B.idPath = null;
+            B.idBlob = blob;
+            return session ? sendIdPhoto() : null;
+          }).then(function () { idState.textContent = 'ID photo added.'; }, function () { B.idPath = null; B.idBlob = null; idState.textContent = words('id_photo_failed'); });
         });
-        reviewBox.appendChild(idBox);
+        top.appendChild(idBox);
       }
 
-      B.card = cardChooser({
-        ctx: B.ctx, me: B.me,
-        plan: m.mode === 'payment' ? { mode: 'payment', amount: m.today } : { mode: 'setup' },
-        onReverified: function () { toReview(); }
-      });
-      reviewBox.appendChild(B.card.node);
-
-      // The consent checkbox, the line above the Book button, the button.
-      var tick = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input' });
+      var pol = policyBox(isShop ? 'Shop policy' : 'Policies', ack, m.fee, credit);
+      // The consent checkbox, right under the policies it is about.
+      var tick = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input', checked: B.agreed === agreedKey(ack) });
       var agreeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
       var tickText = labelWithTerms(el('span'), ack.label_text);
-      reviewBox.appendChild(el('label', { class: 'bk-check bk-agree', for: 'bk-agree' }, [tick, tickText]));
-      reviewBox.appendChild(agreeErr);
+
+      // A note for the pro (optional): one quiet line until it is wanted.
+      var noteIn = el('textarea', { id: 'bk-note', class: 'bk-input', rows: '2', maxlength: '500', 'aria-label': 'Note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name), value: B.saved.note || '' });
+      noteIn.addEventListener('input', function () { B.saved.note = noteIn.value; remember(); });
+      var noteBox = el('details', { class: 'bk-notebox', open: !!B.saved.note }, [
+        el('summary', { text: 'Add a note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name) + ' (optional)' }),
+        noteIn]);
+
+      end.appendChild(noteBox);
+      end.appendChild(pol.node);
+      end.appendChild(el('label', { class: 'bk-check bk-agree', for: 'bk-agree' }, [tick, tickText]));
+      end.appendChild(agreeErr);
+      // The line above the Book button, the button.
       var hold = el('p', { class: 'bk-hold', role: 'status', text: C.WEB_HOLD_TEXT });
-      reviewBox.appendChild(hold);
+      end.appendChild(hold);
       var consentLine = el('p', { class: 'bk-consent-line', text: ack.button_line });
-      reviewBox.appendChild(consentLine);
+      end.appendChild(consentLine);
+      var newTerms = guest ? linkWords(el('p', { class: 'bk-consent-line bk-terms-line' }), GUEST_TERMS, { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL }) : null;
+      if (newTerms) end.appendChild(newTerms);
       var bookBtn = el('button', { type: 'button', id: 'bk-book', class: 'btn btn--gold btn--block', text: 'Book' });
       var bookErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
-      reviewBox.appendChild(bookBtn);
-      reviewBox.appendChild(bookErr);
-      tick.addEventListener('change', function () { if (tick.checked) agreeErr.hidden = true; });
+      end.appendChild(bookBtn);
+      end.appendChild(bookErr);
+      tick.addEventListener('change', function () { B.agreed = tick.checked ? agreedKey(B.ack) : null; if (tick.checked) agreeErr.hidden = true; });
+
+      // The card already typed stays, never taken off the page (Stripe's form empties itself when it is),
+      // while what it is for is the same. Everything else is drawn around it.
+      var chooser = { ctx: B.ctx, me: B.me, plan: m.mode === 'payment' ? { mode: 'payment', amount: m.today } : { mode: 'setup' }, onReverified: function () { toReview(); } };
+      var fresh = cardOffers(chooser);
+      var keep = B.card && B.card.node.parentNode === reviewBox && B.card.plan === JSON.stringify(chooser.plan) && (B.card.offers === fresh || B.card.typed()) ? B.card : null;
+      if (!keep) dropCard();
+      Array.prototype.slice.call(reviewBox.childNodes).forEach(function (n) { if (!keep || n !== keep.node) reviewBox.removeChild(n); });
+      if (!keep) {
+        B.card = cardChooser(chooser);
+        reviewBox.appendChild(B.card.node);
+      }
+      reviewBox.insertBefore(top, B.card.node);
+      reviewBox.appendChild(end);
+      B.card.say('');
       startTimer(hold);
+
       // The live parts of this card, for the booking steps (a card drawn
       // again replaces them, so an answer always lands on the card shown).
-      B.ui = { bookBtn: bookBtn, bookErr: bookErr, tick: tick };
+      var ui = B.ui = {
+        bookBtn: bookBtn, bookErr: bookErr, tick: tick, facts: f, money: m, taxCents: taxCents, coding: null,
+        form: function () { return form; },
+        // The form has done its part: who is booking, in its place, with the button staying where it is on the screen.
+        joined: function () {
+          keepPlace(bookBtn, function () { ui.coding = null; form = null; clear(who); whoIsBooking(); if (newTerms && newTerms.parentNode) newTerms.parentNode.removeChild(newTerms); });
+        },
+        // The emailed code, in the form's place. Everything else on the card stays.
+        code: function (draw) { form = null; clear(who); ui.coding = draw(who); },
+        backToForm: function () { ui.coding = null; clearSaid(); drawForm(); form.node.querySelector('#bk-email').focus(); }
+      };
 
       // The server's own words for this service (web-booking-create 'words',
       // web_policy_words, 375): what the client reads is exactly what the
@@ -2100,7 +2311,8 @@
       // waits. When the server's differ, the card shows the server's and the
       // box is unchecked; when its price, deposit or refund rule differ from
       // what this card was built from, the whole card (money, notes, card
-      // field) is drawn again from the server's facts.
+      // field) is drawn again from the server's facts. They need a sign-in:
+      // for a new client they are asked for on Book, before the booking.
       B.showWords = function (w) {
         if (!w || typeof w !== 'object' || typeof w.label_text !== 'string' || typeof w.button_line !== 'string') return 'none';
         B.serverWords[wordsKey(f.serviceId)] = w;
@@ -2117,11 +2329,12 @@
         var changed = w.label_text !== B.ack.label_text || w.button_line !== B.ack.button_line ||
           w.policy_text_shown !== B.ack.policy_text_shown || JSON.stringify(w.lines || []) !== JSON.stringify(B.ack.lines || []);
         B.ack = w;
-        if (!changed) return 'same';
+        if (!changed) { if (tick.checked) B.agreed = agreedKey(w); return 'same'; }
         labelWithTerms(tickText, w.label_text);
         consentLine.textContent = w.button_line;
         pol.draw(w);
         tick.checked = false;
+        B.agreed = null;
         return 'changed';
       };
       var shownWords = B.showWords;
@@ -2131,21 +2344,163 @@
         // The server refuses this service already: said now, not after the card is typed.
         if (res.status === 403 || res.status === 409) { say(res); bookBtn.disabled = true; }
       }); };
-      B.wordsAsked = B.askWords();
+      B.wordsAsked = guest ? Promise.resolve() : B.askWords();
+      // The bot check is ready before Book asks for it.
+      loadScript(TURNSTILE_JS).catch(function () {});
 
       bookBtn.addEventListener('click', function () {
         clearSaid();
+        if (ui.coding) { sayText(words('code_first')); keepInView(ui.coding.focus()); return; }
+        // Everything missing is said at once, each beside its own field.
+        var bad = form ? form.check() : null;
+        var idMissing = !isShop && B.ctx.pro.requires_id && !B.idPath && !B.idBlob;
+        var cardReady = B.card.ready();
+        B.card.say(cardReady ? '' : words('card_incomplete'));
         if (!tick.checked) {
           agreeErr.textContent = isShop ? C.shopPolicyAckError(shopPage.shop.name) : C.policyAckError(B.ctx.pro.name);
           agreeErr.hidden = false;
-          tick.focus();
-          return;
         }
-        if (!isShop && B.ctx.pro.requires_id && !B.idPath) { sayText('Please add a photo of your ID first.'); return; }
-        if (!B.card.ready()) { sayText(words('card_incomplete')); return; }
-        book(f, m, taxCents, { note: noteIn.value.trim() || null, idPath: B.idPath });
+        if (bad) { keepInView(bad); return; }
+        if (idMissing) { sayText('Please add a photo of your ID first.'); return; }
+        if (!cardReady) { keepInView(B.card.node, true); return; }
+        if (!tick.checked) { keepInView(tick); return; }
+        if (form) joinAndBook(); else book(f, m, taxCents);
       });
       if (!quiet) reveal(reviewBox, h);
+    }
+    // The first thing to put right: on the screen, with the keyboard on it.
+    function keepInView(node, only) {
+      if (!node) return;
+      if (!only) { try { node.focus({ preventScroll: true }); } catch (e) { node.focus(); } }
+      try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' }); } catch (e) { /* old browser */ }
+    }
+    // Changes something above `node` without moving `node` on the screen.
+    function keepPlace(node, change) {
+      var was = node.getBoundingClientRect().top;
+      change();
+      var by = node.getBoundingClientRect().top - was;
+      if (by) window.scrollBy(0, by);
+    }
+
+    // ---- A new client on Book: their details once, then the booking -------
+    // Answers that end in the emailed code. For a guest's own browser too:
+    // the code proves whose account it is.
+    var CODE_INSTEAD = { needs_code: 1, guest_off: 1, account_refused: 1, client_restricted: 1, account_limited: 1, account_closed: 1, client_dispute_open: 1 };
+    function codeInstead(code) { return !!CODE_INSTEAD[code]; }
+    function whyCode(code, res) { return code === 'needs_code' || code === 'guest_off' ? words('guest_off') : code === 'account_refused' ? words(code) : (res ? wordsFor(res) : words(code)) + ' ' + words('use_code'); }
+    function idle(ui) { ui.bookBtn.disabled = false; ui.bookBtn.textContent = 'Book'; }
+    function joinAndBook() {
+      var ui = B.ui;
+      var v = ui.form().values();
+      ui.bookBtn.disabled = true;
+      ui.bookBtn.textContent = 'Booking';
+      stopTimer();
+      B.saved.email = v.email;
+      remember();
+      // Is the time still open? Before any account is made for it.
+      openTimesFor(B.days[B.dayIndex]).then(function (slots) {
+        if (B.ui !== ui) return null;
+        if (!stillOpen(slots)) { refuse('slot_taken'); return null; }
+        return turnstileToken(B.ctx.turnstile_site_key, 'signin').then(function (t) {
+          return API.guest(Object.assign(v, { terms_version: termsVersion, handle: API.handle, turnstile_token: t }));
+        }).then(function (res) {
+          var d = res.data || {};
+          if (B.ui !== ui) return;
+          if (res.ok && d.session) {
+            setSession(Object.assign({}, d.session, { email: v.email }));
+            writeJson('session', FRESH_KEY, freshId(session));
+            // The server just made this client: no credit, no saved card, and every refusal comes with the booking.
+            B.me = { guest: true, state: v.state, credit_cents: 0, needs_details: false };
+            ui.joined();
+            B.agreed = agreedKey(B.ack);
+            B.wordsAsked = B.askWords();
+            book(ui.facts, ui.money, ui.taxCents);
+            return;
+          }
+          // The email has an account: its code is on the way already.
+          if (res.ok && d.needs_code) { toCode({ why: words('needs_code'), sent: true, finish: true }); return; }
+          var code = codeOf(res);
+          idle(ui);
+          if (code === 'guest_off') { B.ctx.guest = false; toCode({ why: words('guest_off'), send: true, finish: true }); return; }
+          if (codeInstead(code)) { toCode({ why: whyCode(code, res), finish: true }); return; }
+          if (code === 'bad_email' || code === 'bad_phone') { keepInView(ui.form().say(code === 'bad_email' ? 'email' : 'phone', words(code))); return; }
+          if (code === 'policy_ack_invalid') { say('terms_changed'); return; }
+          say(res);
+        });
+      }, function () { refuse('times_failed'); }).catch(function () { idle(ui); say('network'); });
+    }
+    // The emailed code in the form's place: the time, the card and the boxes stay.
+    // finish: Book was tapped already, so the right code carries on with it.
+    // o: { why, sent, send, finish }
+    function toCode(o) {
+      var ui = B.ui;
+      idle(ui);
+      clearSaid();
+      var email = String(B.typed.email || B.saved.email || '').trim().toLowerCase();
+      if (!EMAIL.test(email)) email = '';
+      B.saved.email = email;
+      B.saved.stage = o.sent || o.resumed ? 'code' : null;
+      B.saved.why = o.why || null;
+      remember();
+      ui.code(function (box) {
+        return signInCard({
+          container: box, heading: 'Confirm your email', why: o.why, sent: o.sent, send: o.send && !!email, siteKey: B.ctx.turnstile_site_key,
+          saved: { email: email, stage: o.resumed ? 'code' : null },
+          verifyLabel: o.finish ? 'Confirm and book' : 'Continue',
+          onChange: function (e, stage) { B.saved.email = e; B.typed.email = e; B.saved.stage = stage; remember(); },
+          onOther: function () { B.saved.stage = null; B.saved.why = null; remember(); if (guestsWelcome() && !session) ui.backToForm(); else askEmail(); },
+          onSignedIn: function (info) {
+            B.saved.stage = null;
+            B.saved.why = null;
+            remember();
+            if (B.ui !== ui) { toReview(); return; }
+            ui.coding = null;
+            if (info.newAccount) { knownDetails(function () { signedInOnCard(ui, o.finish); }); return; }
+            signedInOnCard(ui, o.finish);
+          }
+        });
+      });
+      keepInView(reviewBox.querySelector('.bk-why') || reviewBox.querySelector('.bk-whobox'), true);
+      if (!o.sent && !o.send && ui.coding) ui.coding.focus();
+      if (o.why === undefined && ui.coding) keepInView(ui.coding.focus());
+    }
+    // A guest's browser whose account needs its email proven: the guest part ends here.
+    function guestToCode(code, res) {
+      var email = session && session.email;
+      var state = B.me && B.me.state;
+      setSession(null);
+      B.me = null;
+      B.block = null;
+      B.typed.email = email || B.typed.email;
+      if (state && !B.typed.state) B.typed.state = state;
+      showReview(true);
+      toCode({ why: whyCode(code, res), send: code === 'needs_code' || code === 'guest_off', finish: false });
+    }
+    // Signed in by code on the card itself: the client's own facts, then on with Book when it was tapped.
+    function signedInOnCard(ui, finish) {
+      return Promise.all([loadMe(), taxReady()]).then(function (r) {
+        if (B.ui !== ui) return;
+        if (!r[0]) { if (session) { ui.joined(); say('network'); } else askEmail(); return; }
+        if (B.me.needs_details) { knownDetails(function () { signedInOnCard(ui, finish); }); return; }
+        if (B.block) { showReview(); return; }
+        var f = chosenFacts();
+        var m = moneyNow(f);
+        if (factsKey(f) !== B.factsKey || m.today !== ui.money.today || m.mode !== ui.money.mode) { showReview(false, m.credit ? 'credit_found' : 'amount_changed'); return; }
+        var ready = finish && ui.tick.checked && B.card.ready();
+        if (!ready) { showReview(!finish); return; }
+        ui.joined();
+        B.agreed = agreedKey(B.ack);
+        B.wordsAsked = B.askWords();
+        book(ui.facts, ui.money, ui.taxCents);
+      });
+    }
+    // A brand new account after a code: what the form already has goes with it; the rest is asked for.
+    function knownDetails(then) {
+      var t = B.typed;
+      var have = { first: String(t.first || '').trim(), last: String(t.last || '').trim(), state: t.state || '' };
+      var ask = function () { moreDetails(then, have); };
+      if (!have.first || !have.last || !have.state || t.age !== true) { ask(); return; }
+      API.saveProfile({ first_name: have.first, last_name: have.last, state: have.state, adult: true, terms_version: termsVersion }).then(function (res) { if (res.ok) then(); else ask(); });
     }
     function dropCard() { if (B.card) { B.card.destroy(); B.card = null; } }
     // The line under the Book button: the words for an answer, and the app
@@ -2160,6 +2515,19 @@
       clearSaid();
       sayText(typeof res === 'string' ? words(res) : wordsFor(res));
       if (IN_THE_APP[typeof res === 'string' ? res : codeOf(res)]) { var a = appLine(); if (a) reviewBox.appendChild(a); }
+    }
+    function stillOpen(slots) { return slots.some(function (t) { return t.start.getTime() === B.slot.start.getTime(); }); }
+    // An answer that stops the booking: why, and the way on.
+    function refuse(res) {
+      var code = typeof res === 'string' ? res : codeOf(res);
+      idle(B.ui);
+      if (RETIME[code]) { changeTime(code); return; }
+      if (MORE_DETAILS[code]) { moreDetails(); return; }
+      if (code === 'policy_changed' || code === 'policy_ack_invalid') { B.ui.tick.checked = false; B.agreed = null; }
+      // The sign in ended (it ran out, or was ended elsewhere): the email again, then this card.
+      if (code === 'signed_out' && !session) { askEmail(); return; }
+      if (session && B.me && B.me.guest === true && codeInstead(code)) { guestToCode(code, typeof res === 'string' ? null : res); return; }
+      say(res);
     }
     // Back to the times, with why, when there is a why.
     function changeTime(code) {
@@ -2198,33 +2566,37 @@
     }
     function stopTimer() { if (B.timer) { clearInterval(B.timer); B.timer = null; } }
 
-    function uploadIdPhoto(file) {
-      // Drawn again on a canvas, so the photo's hidden location data never leaves the phone.
+    // Drawn again on a canvas, so the photo's hidden location data never leaves the phone.
+    function redrawIdPhoto(file) {
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          var max = 2000;
+          var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+          var cv = document.createElement('canvas');
+          cv.width = Math.round(img.naturalWidth * scale);
+          cv.height = Math.round(img.naturalHeight * scale);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          URL.revokeObjectURL(url);
+          cv.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('encode')); }, 'image/jpeg', 0.88);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('read')); };
+        img.src = url;
+      });
+    }
+    // Into the client's own private folder, once there is a sign-in to send it with.
+    function sendIdPhoto() {
+      var blob = B.idBlob;
+      if (!blob || B.idPath) return Promise.resolve();
       return refreshIfNeeded().then(function (s) {
         if (!s || !s.user_id) throw new Error('signed out');
-        return new Promise(function (resolve, reject) {
-          var url = URL.createObjectURL(file);
-          var img = new Image();
-          img.onload = function () {
-            var max = 2000;
-            var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-            var cv = document.createElement('canvas');
-            cv.width = Math.round(img.naturalWidth * scale);
-            cv.height = Math.round(img.naturalHeight * scale);
-            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-            URL.revokeObjectURL(url);
-            cv.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('encode')); }, 'image/jpeg', 0.88);
-          };
-          img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('read')); };
-          img.src = url;
-        }).then(function (blob) {
-          var path = s.user_id + '/id-' + Date.now() + '.jpg';
-          return fetch(SUPABASE_URL + '/storage/v1/object/id-verifications/' + path, {
-            method: 'POST',
-            headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
-            body: blob
-          }).then(function (r) { if (!r.ok) throw new Error('upload'); return path; });
-        });
+        var path = s.user_id + '/id-' + Date.now() + '.jpg';
+        return fetch(SUPABASE_URL + '/storage/v1/object/id-verifications/' + path, {
+          method: 'POST',
+          headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+          body: blob
+        }).then(function (r) { if (!r.ok) throw new Error('upload'); if (B.idBlob === blob) { B.idPath = path; B.idBlob = null; } });
       });
     }
 
@@ -2246,7 +2618,7 @@
       unpaid = null;
       rememberPaying(null);
     });
-    function book(f, m, taxCents, opts) {
+    function book(f, m, taxCents) {
       var btn = B.ui.bookBtn;
       btn.disabled = true;
       btn.textContent = 'Booking';
@@ -2263,7 +2635,7 @@
             B.wordsAsked = B.askWords();
             return;
           }
-          if (B.ui.tick.checked) book(f, m, taxCents, opts); else say('policy_changed');
+          if (B.ui.tick.checked) book(f, m, taxCents); else { say('policy_changed'); keepInView(B.ui.tick); }
         });
         return;
       }
@@ -2274,17 +2646,7 @@
         rememberPaying(null);
         return API.release(id).then(function () {}, function () {});
       }
-      function show(res) {
-        var code = typeof res === 'string' ? res : codeOf(res);
-        B.ui.bookBtn.disabled = false;
-        B.ui.bookBtn.textContent = 'Book';
-        if (RETIME[code]) { changeTime(code); return; }
-        if (MORE_DETAILS[code]) { moreDetails(); return; }
-        if (code === 'policy_changed' || code === 'policy_ack_invalid') B.ui.tick.checked = false;
-        // The sign-in ended (it ran out, or was ended elsewhere): the email again, then this card.
-        if (code === 'signed_out' && !session) { askEmail(); return; }
-        say(res);
-      }
+      var show = refuse;
       function taxTold(cents, code) {
         if (typeof cents === 'number' && cents !== taxCents) {
           B.taxTold[taxKey(f)] = cents;
@@ -2329,7 +2691,16 @@
       }
       // Is the time still open? Read again just before Book.
       openTimesFor(B.days[B.dayIndex]).then(function (slots) {
-        if (!slots.some(function (t) { return t.start.getTime() === B.slot.start.getTime(); })) { show('slot_taken'); return; }
+        if (!stillOpen(slots)) { show('slot_taken'); return; }
+        return sendIdPhoto().then(function () { return true; }, function () { return false; }).then(function (sent) {
+          if (!sent) { show('id_photo_failed'); return; }
+          return withToken();
+        });
+      }, function () { show('times_failed'); }).catch(function () {
+        if (unpaid) { next(unpaid, { kind: 'fail', code: 'network', sure: true }); return; }
+        show('network');
+      });
+      function withToken() {
         return turnstileToken(B.ctx.turnstile_site_key, 'book').then(function (t) {
           // The server picks the booking step by the service (a shop's goes
           // through create_shop_booking) and stamps the booking as web itself.
@@ -2337,8 +2708,8 @@
             service_id: f.serviceId,
             location_id: !isShop && B.place ? B.place.id : null,
             start_at: B.slot.start.toISOString(),
-            notes: opts.note,
-            id_photo_path: opts.idPath,
+            notes: String(B.saved.note || '').trim() || null,
+            id_photo_path: B.idPath,
             policy: B.ack,
             payment_choice: B.ack.payment_choice || null,
             terms_version: termsVersion,
@@ -2382,16 +2753,13 @@
             return payAndSettle({ ctx: B.ctx, id: id, chooser: chooser, taxCents: taxCents }).then(function (r) { return next(id, r); });
           });
         });
-      }, function () { show('times_failed'); }).catch(function () {
-        if (unpaid) { next(unpaid, { kind: 'fail', code: 'network', sure: true }); return; }
-        show('network');
-      });
+      }
     }
-    function moreDetails() {
+    // The review card waits underneath, with the card typed in it.
+    function moreDetails(then, have) {
       reviewBox.hidden = true;
-      dropCard();
       detailsBox.hidden = false;
-      newClientCard(detailsBox, function () { toReview(); });
+      newClientCard(detailsBox, function () { if (then && B.ui) { detailsBox.hidden = true; clear(detailsBox); reviewBox.hidden = false; then(); } else toReview(); }, have);
       reveal(detailsBox);
     }
 
@@ -2427,7 +2795,9 @@
     // ---- Go -------------------------------------------------------------
     // The rule table is read beside the context, never in front of it.
     var skinRules = C.loadWebSkinRules();
-    return API.context({ handle: page.handle, shopHandle: page.shopHandle, proHandle: page.proHandle }).then(function (res) {
+    var asked = page.context || Promise.resolve(null);
+    page.context = null;
+    return asked.then(function (r) { return r && r.ok && r.data ? r : API.context({ handle: page.handle, shopHandle: page.shopHandle, proHandle: page.proHandle }); }).then(function (res) {
       if (!res.ok) throw new Error('context');
       if (!res.data || res.data.enabled !== true) {
         var why = res.data && res.data.why;
@@ -2493,8 +2863,10 @@
       if (session) loadMe();
       // The gold button starts booking in place (section 2): the only service's
       // times, or the services themselves.
+      var bookable = services.filter(function (s) { return s.li && !s.inApp; });
       function goldTap() {
-        if (services.length === 1 && services[0].li) { pick(services[0], services[0].li); reveal(services[0].li); }
+        var one = bookable.length === 1 ? bookable[0] : services.length === 1 && services[0].li ? services[0] : null;
+        if (one) { pick(one, one.li); reveal(one.li); }
         else reveal(list);
       }
       if (gold) gold.addEventListener('click', function (e) { e.preventDefault(); goldTap(); });
@@ -2508,6 +2880,8 @@
         var tapped = page.firstLi && services.filter(function (s) { return s.li === page.firstLi; })[0];
         if (tapped) pick(tapped, tapped.li);
         else if (again && again.li) pick(again, again.li);
+        // The page opened it by itself: the only bookable service's times, with nothing moved on the screen.
+        else if (page.auto && !page.firstGold) { if (bookable.length === 1) pick(bookable[0], bookable[0].li, true); }
         else if (page.firstGold || (page.firstLi && page.firstLi.hidden)) goldTap();
       }
     }

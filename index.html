@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-iFgDTFuB1VrX2xX2g84utY0kCdN5ibDsuMHIilKO6vc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-5lYD37KurUHn2KAlBhGAVYEnfrpDPMvzMupxx6XeHDM='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -232,6 +232,25 @@
   .bk-ready .card, .bk-ready .card > * { min-width: 0; }
   .bk-ready .initials { min-width: 2.1em; min-height: 2.1em; }
   .bk-ready h1, .bk-ready .card .btn, .bk-ready .card .sub { overflow-wrap: anywhere; }
+  /* Service pictures: the picture at the left, the words and the price beside it. The box has its size
+     before the picture arrives, so nothing moves. */
+  .bk-ready .has-pics li { --pic: 80px; display: grid; grid-template-columns: var(--pic) minmax(0, 1fr); column-gap: 16px; row-gap: 3px; align-items: center; padding: 14px 0; }
+  .bk-ready .has-pics .svc-name { align-self: end; }
+  .bk-ready .has-pics .svc-price { align-self: start; justify-self: start; margin: 0; text-align: left; }
+  .svc-pic { position: relative; grid-row: 1 / span 2; width: var(--pic); height: var(--pic); margin: 0; padding: 0; border: 0; border-radius: 18px; overflow: hidden; background: var(--navy-2); box-shadow: 0 0 0 1px var(--line-soft); }
+  button.svc-pic { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: box-shadow .3s; }
+  button.svc-pic:hover { box-shadow: 0 0 0 1px var(--champ-l); }
+  button.svc-pic:focus-visible { outline: 2px solid var(--champ); outline-offset: 3px; }
+  .svc-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .svc-pic.is-craft { display: flex; align-items: center; justify-content: center; background: rgba(200, 149, 106, .07); }
+  .svc-pic.is-craft > img { width: 44px; height: 44px; object-fit: contain; opacity: .9; }
+  .svc-pic.is-craft > svg { width: 28px; height: 28px; fill: none; stroke: var(--champ-l); stroke-width: 1.4; stroke-linejoin: round; }
+  /* The small sign that a picture opens */
+  .svc-sign { position: absolute; right: 5px; bottom: 5px; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(10, 11, 17, .58); }
+  .svc-sign svg { width: 12px; height: 12px; fill: none; stroke: #F5F4EE; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .svc-sign.is-play svg { fill: #F5F4EE; stroke: none; }
+  @media (max-width: 359px) { .bk-ready .has-pics li { --pic: 72px; column-gap: 12px; } }
+  @media (min-width: 900px) { .bk-ready .has-pics li { --pic: 88px; } }
 
   .bk-all { display: block; margin: 10px auto 0; min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--champ-l); font: 600 14px var(--sans); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
   .bk-all:disabled { opacity: .6; cursor: default; }
@@ -596,11 +615,13 @@
     // On phones the banner (or, in Safari on iPhone, Apple's own banner) is
     // the one app invitation; on computers the store badges below are.
     phoneBooking = isIOS || isAndroid;
+    var words = $(page.kind === 'shop' ? 'shop-note' : 'pro-note');
+    if (page.pics) { picNote = words; setTimeout(function () { loadPictures().catch(function () {}); }, 1200); }
     // Back in the middle of booking (below): the banner never shows during booking.
     var resuming = !!stored('session', 'bns-web-checkout:' + location.pathname);
     if (resuming) banner.hideForBooking(); else banner.show();
     var started = false;
-    var note = $(page.kind === 'shop' ? 'shop-note' : 'pro-note');
+    var note = words;
     // The card names a pro's first three services: the rest of the menu opens
     // right here too.
     var all = null;
@@ -612,14 +633,20 @@
       list.parentNode.insertBefore(all, list.nextSibling);
       all.addEventListener('click', function () { begin(null, true); });
     }
-    function begin(firstLi, fromGold) {
+    // `byPage`: the only service's times, opened without a tap: quiet, and if it
+    // fails the page stays as it is and the next tap starts again.
+    function begin(firstLi, fromGold, byPage) {
+      if (!byPage) {
+        note.textContent = '';
+        if (all) all.disabled = true;
+        page.auto = false;
+        page.firstLi = firstLi || null;
+        page.firstGold = !!fromGold;
+        gold.setAttribute('aria-busy', 'true');
+      } else page.auto = true;
+      // Still loading: the newest tap is the one that counts.
       if (started) return;
       started = true;
-      note.textContent = '';
-      if (all) all.disabled = true;
-      page.firstLi = firstLi || null;
-      page.firstGold = !!fromGold;
-      gold.setAttribute('aria-busy', 'true');
       loadBooking().then(function () {
         return window.BNSBook.start(page);
       }).then(function (ok) {
@@ -637,12 +664,13 @@
         started = false;
         if (!window.BNSBook) bookingFiles = null;
         if (all) all.disabled = false;
+        if (page.auto) { page.auto = false; return; }
         note.textContent = "We couldn't load the open times. Check your connection and tap again.";
       });
     }
     function onList(e) {
       var li = e.target.closest ? e.target.closest('li') : null;
-      if (!li || started) return;
+      if (!li || e.target.closest('button.svc-pic')) return;
       begin(li, false);
     }
     function onGold(e) {
@@ -652,15 +680,183 @@
     list.addEventListener('click', onList, true);
     gold.addEventListener('click', onGold, true);
     for (var i = 0; i < list.children.length; i++) {
-      list.children[i].setAttribute('role', 'button');
-      list.children[i].setAttribute('tabindex', '0');
-      list.children[i].addEventListener('keydown', function (e) {
-        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); }
+      var opener = list.children[i].querySelector('.svc-name');
+      opener.setAttribute('role', 'button');
+      opener.setAttribute('tabindex', '0');
+      opener.addEventListener('keydown', function (e) {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && !window.BNSBook) { e.preventDefault(); e.currentTarget.click(); }
       });
     }
     // Back after a reload in the middle of booking (Instagram's browser can
     // reload when the client switches to Mail for the code).
     if (resuming) begin(null, false);
+    // A pro with one service to book: its open times show right away, no tap.
+    // Asked only when the card shows the whole menu; the answer is kept for the tap otherwise.
+    else if (page.kind === 'pro' && page.more === false && list.children.length) {
+      page.context = fetch(SUPABASE_URL + '/functions/v1/web-booking-read', {
+        method: 'POST',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'context', handle: page.handle, shop_handle: null, pro_handle: null })
+      }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); }).catch(function () { return null; });
+      page.context.then(function (r) {
+        var d = r && r.ok && r.data;
+        if (started || !d || d.enabled !== true || !Array.isArray(d.services)) return;
+        if (d.services.filter(function (s) { return s.bookable !== false; }).length === 1) begin(null, false, true);
+      });
+    }
+  }
+
+  // ---- Service pictures ------------------------------------------------
+  // What the app shows by a service, from the same public reads: its photo
+  // (services.photo_url) and its video (public_pro_page_videos, a shop's
+  // public_shop_videos). A service without one gets its craft's icon when others
+  // have pictures; when none has, the list has no picture column (lib/servicePhotos.ts).
+  var CRAFTS = ' barber braids-locs brows hair-styling injectables-iv lashes makeup massage nails skincare tattoo waxing ';
+  var PIC_WAIT_MS = 2500;
+  var picNote = null;
+  function readKey(path) {
+    return fetch(SUPABASE_URL + path, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY } })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+  }
+  function inTime(p, late) {
+    return Promise.race([p.catch(function () { return late; }), new Promise(function (resolve) { setTimeout(function () { resolve(late); }, PIC_WAIT_MS); })]);
+  }
+  function photoOf(url) { return typeof url === 'string' && url.indexOf(PHOTO_PREFIX) === 0 && !/[\s"'<>\\]|\.\./.test(url) ? url : ''; }
+  function videosById(rows, key) {
+    var out = {};
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r || r.kind === 'cover' || !r[key] || !VIDEO_PATH.test(r.video_path || '') || !VIDEO_PATH.test(r.poster_path || '')) return;
+      var at = SUPABASE_URL + '/storage/v1/object/public/pro-videos/';
+      out[r[key]] = { video: at + r.video_path, poster: at + r.poster_path, width: Number(r.width) || 0, height: Number(r.height) || 0 };
+    });
+    return out;
+  }
+  // A pro's whole menu, read once: are there more services than the card's
+  // first three (`more`, false only when the database plainly says no), and
+  // each one's picture.
+  function menuOf(card) {
+    if (!card || !card.id) return Promise.resolve({ more: false, pics: null });
+    var id = encodeURIComponent(card.id);
+    return inTime(Promise.all([
+      readKey('/rest/v1/services?select=id,name,price_cents,duration_minutes,photo_url,categories(slug)&is_active=eq.true&limit=200&stylist_id=eq.' + id),
+      rpc('public_pro_page_videos', { p_pro: card.id })
+    ]).then(function (r) {
+      if (!Array.isArray(r[0])) return { more: true, pics: null };
+      var videos = videosById(r[1], 'service_id');
+      var any = false;
+      var rows = r[0].map(function (s) {
+        var v = videos[s.id] || null;
+        var photo = photoOf(s.photo_url);
+        if (v || photo) any = true;
+        return { id: s.id, key: [s.name, Number(s.price_cents) || 0, Number(s.duration_minutes) || 0].join('|'), photo: photo, video: v, craft: (s.categories && s.categories.slug) || '' };
+      });
+      return { more: rows.length > 3, pics: any ? rows : null };
+    }), { more: true, pics: null });
+  }
+  function shopPicsOf(shopPage) {
+    return inTime(rpc('public_shop_videos', { p_shop: shopPage.shop.id }).then(function (rows) {
+      var videos = videosById(rows, 'shop_service_id');
+      var any = false;
+      var out = (Array.isArray(shopPage.menu) ? shopPage.menu : []).map(function (m) {
+        var v = videos[m.shop_service_id] || null;
+        if (v) any = true;
+        return { id: m.shop_service_id, key: '', photo: '', video: v, craft: m.category_slug || '' };
+      });
+      return any ? out : null;
+    }), null);
+  }
+  function svgIcon(d) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+    return svg;
+  }
+  var SPARK = 'M12 3l2 6.2L20 12l-6 2.8L12 21l-2-6.2L4 12l6-2.8z';
+  function craftBox(slug) {
+    var box = document.createElement('span');
+    box.className = 'svc-pic is-craft';
+    box.setAttribute('aria-hidden', 'true');
+    if (slug && CRAFTS.indexOf(' ' + slug + ' ') >= 0) {
+      var img = document.createElement('img');
+      img.alt = '';
+      img.width = 44;
+      img.height = 44;
+      img.loading = 'lazy';
+      img.src = '/assets/booking/craft/' + slug + '.png';
+      img.onerror = function () { if (img.parentNode) box.replaceChild(svgIcon(SPARK), img); };
+      box.appendChild(img);
+    } else box.appendChild(svgIcon(SPARK));
+    return box;
+  }
+  // The picture at the start of a service's row. Its box has its size at once.
+  function addPicture(li, pics, s, id) {
+    if (!pics) return;
+    var key = [s.name, Number(s.price_cents) || 0, Number(s.duration_minutes) || 0].join('|');
+    var pic = pics.filter(function (p) { return id ? p.id === id : !p.used && p.key === key; })[0] || { photo: '', video: null, craft: '' };
+    pic.used = true;
+    var src = pic.video ? pic.video.poster : pic.photo;
+    if (!src) { li.insertBefore(craftBox(pic.craft), li.firstChild); return; }
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'svc-pic';
+    b.setAttribute('aria-label', (pic.video ? 'Watch the video of ' : 'See the picture of ') + s.name);
+    b.setAttribute('aria-haspopup', 'dialog');
+    var img = document.createElement('img');
+    img.alt = '';
+    img.width = 88;
+    img.height = 88;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.src = src;
+    img.onerror = function () { if (b.parentNode) b.parentNode.replaceChild(craftBox(pic.craft), b); };
+    b.appendChild(img);
+    var sign = document.createElement('span');
+    sign.className = 'svc-sign' + (pic.video ? ' is-play' : '');
+    sign.appendChild(svgIcon(pic.video ? PLAY_ICON : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'));
+    b.appendChild(sign);
+    b.bnsPicture = { name: s.name, photo: pic.photo, video: pic.video };
+    b.addEventListener('click', function () { openPicture(b); });
+    li.insertBefore(b, li.firstChild);
+  }
+  // The large view's two small files, after the first view or on a tap.
+  var pictureFiles = null;
+  function loadPictures() {
+    if (pictureFiles) return pictureFiles;
+    pictureFiles = Promise.all([['link', 'href', 'pictures.css'], ['script', 'src', 'pictures.js']].map(function (f) {
+      return new Promise(function (resolve, reject) {
+        var t = document.createElement(f[0]);
+        if (f[0] === 'link') t.rel = 'stylesheet';
+        t.onload = resolve;
+        t.onerror = function () { t.parentNode.removeChild(t); reject(new Error(f[2])); };
+        t[f[1]] = '/assets/booking/' + f[2];
+        document.head.appendChild(t);
+      });
+    }));
+    pictureFiles.catch(function () { pictureFiles = null; });
+    return pictureFiles;
+  }
+  function openPicture(b) {
+    b.setAttribute('aria-busy', 'true');
+    loadPictures().then(function () {
+      b.removeAttribute('aria-busy');
+      var items = [];
+      var first = 0;
+      Array.prototype.forEach.call(b.closest('ul').querySelectorAll('button.svc-pic'), function (x) {
+        if (x.closest('li').hidden) return;
+        if (x === b) first = items.length;
+        var p = x.bnsPicture;
+        if (p.video) items.push({ name: p.name, video: p.video.video, poster: p.video.poster, width: p.video.width, height: p.video.height, from: x });
+        if (p.photo) items.push({ name: p.name, photo: p.photo, from: x });
+      });
+      window.BNSPictures.open(items, first, b);
+    }, function () {
+      b.removeAttribute('aria-busy');
+      if (picNote) picNote.textContent = "We couldn't open the picture. Check your connection and tap it again.";
+    });
   }
 
   // ---- Store badges: the store for this phone first; links once live ----
@@ -868,7 +1064,7 @@
     });
   }
 
-  function showPro(card, handle, display, webOpen, more) {
+  function showPro(card, handle, display, webOpen, menu) {
     var name = card.name || handle;
     // All-in only where a state law asks for it (owner, Dec 12 2026): the
     // visitor's state is unknown here, so the pro's state decides
@@ -961,9 +1157,11 @@
       }
       li.appendChild(left);
       li.appendChild(right);
+      if (menu) addPicture(li, menu.pics, s, s.id);
       list.appendChild(li);
       return li;
     };
+    if (menu && menu.pics) list.classList.add('has-pics');
     (card.services || []).forEach(function (s) { addService(s); });
     if (list.children.length) show('services');
 
@@ -1003,7 +1201,7 @@
       $('pro-book-label').textContent = 'Book with ' + who;
       btn.href = '#services';
       note.textContent = '';
-      bookingOn({ kind: 'pro', handle: current, card: card, display: display, allIn: allIn, more: more, addService: addService });
+      bookingOn({ kind: 'pro', handle: current, card: card, display: display, allIn: allIn, more: menu.more, pics: menu.pics, addService: addService });
     } else {
       // Launched: "Book with <name>" opens the store for this phone (on a
       // computer, the badges below) and copies the handle for sign-up,
@@ -1190,7 +1388,7 @@
     return null;
   }
 
-  function showShop(page, handle, proHandle, resolvedId, webOpen) {
+  function showShop(page, handle, proHandle, resolvedId, webOpen, pics) {
     var shop = page.shop;
     var name = String(shop.name || '').trim() || handle;
     var current = shop.handle && HANDLE_PATTERN.test(shop.handle) ? shop.handle : handle;
@@ -1317,8 +1515,10 @@
       }
       li.appendChild(left);
       li.appendChild(right);
+      addPicture(li, pics, m, m.shop_service_id);
       menu.appendChild(li);
     });
+    if (pics) menu.classList.add('has-pics');
     if (menu.children.length) { show('shop-menu-title'); show('shop-menu'); }
 
     // The team: each pro's own page, and a massage pro's license (P13).
@@ -1403,7 +1603,7 @@
       $('shop-book-label').textContent = pro ? 'Book with ' + buttonName(proName) : name.length <= 24 ? 'Book at ' + name : 'Book now';
       btn.href = '#shop-menu';
       note.textContent = '';
-      bookingOn({ kind: 'shop', handle: current, shopHandle: current, proHandle: pro ? proCurrent : null, shopPage: page, linkedPro: pro, allIn: allIn });
+      bookingOn({ kind: 'shop', handle: current, shopHandle: current, proHandle: pro ? proCurrent : null, shopPage: page, linkedPro: pro, allIn: allIn, pics: pics });
     } else if (pro) {
       var who = buttonName(proName);
       if (!LIVE) {
@@ -1608,17 +1808,6 @@
       .then(function (res) { return res.ok ? res.json() : null; })
       .catch(function () { return null; });
   }
-  // Has this pro more services than the card's first three? false only when
-  // the database plainly says no (the app's own public read of a pro's menu).
-  function moreServices(card) {
-    if (!card || !card.id || (card.services || []).length < 3) return Promise.resolve(false);
-    return Promise.race([
-      fetch(SUPABASE_URL + '/rest/v1/services?select=id&is_active=eq.true&limit=4&stylist_id=eq.' + encodeURIComponent(card.id), {
-        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY }
-      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (rows) { return !(Array.isArray(rows) && rows.length === 3); }, function () { return true; }),
-      new Promise(function (resolve) { setTimeout(function () { resolve(true); }, 1500); })
-    ]);
-  }
   // The health data policy, in the footer after Support.
   function healthLink() {
     var support = document.querySelector('footer a[href="https://legal.booknstyle.com/support/"]');
@@ -1667,7 +1856,7 @@
     var drawShop = function (shopPage, id) {
       return shopOpen.then(function (open) {
         if (!open) { showShop(shopPage, shopHandle, proHandle, id); return; }
-        return webCopy('get_shop_page', shopHandle, shopPage).then(function (sp) { showShop(sp, shopHandle, proHandle, id, true); });
+        return Promise.all([webCopy('get_shop_page', shopHandle, shopPage), shopPicsOf(shopPage)]).then(function (r) { showShop(r[0], shopHandle, proHandle, id, true, r[1]); });
       });
     };
     rpc('get_shop_page', { p_handle: shopHandle }).then(function (shopPage) {
@@ -1696,6 +1885,7 @@
     .then(function (res) { return res.ok ? res.json() : null; })
     .then(function (card) {
       if (card && card.id) {
+        var menu = open.then(function (o) { return o ? menuOf(card) : null; });
         return fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_state_display', {
           method: 'POST',
           headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
@@ -1706,7 +1896,7 @@
           .then(function (display) {
             return open.then(function (o) {
               if (!o) { showPro(card, handle, display); return; }
-              return Promise.all([webCopy('get_pro_invite_card', handle, card), moreServices(card)]).then(function (r) { showPro(r[0], handle, display, true, r[1]); });
+              return Promise.all([webCopy('get_pro_invite_card', handle, card), menu]).then(function (r) { showPro(r[0], handle, display, true, r[1]); });
             });
           });
       }
@@ -1724,7 +1914,7 @@
           if (shopPage && shopPage.shop && shopPage.shop.id) {
             return open.then(function (o) {
               if (!o) { showShop(shopPage, handle); return; }
-              return webCopy('get_shop_page', handle, shopPage).then(function (sp) { showShop(sp, handle, null, null, true); });
+              return Promise.all([webCopy('get_shop_page', handle, shopPage), shopPicsOf(shopPage)]).then(function (r) { showShop(r[0], handle, null, null, true, r[1]); });
             });
           }
           // No pro yet: is the name held on the waitlist? Before 055 is applied

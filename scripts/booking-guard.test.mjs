@@ -76,8 +76,10 @@ test('catches HTML from text, the app\'s payment functions and long dashes', () 
 });
 
 test('catches a card field that could show wallets or more than cards', () => {
-  const good = "var S='https://js.stripe.com/v3/'; x({ paymentMethodTypes: ['card'] }); y({ wallets: { applePay: 'never', googlePay: 'never' } });";
+  const good = "var S='https://js.stripe.com/v3/'; x({ paymentMethodTypes: ['card'] }); y({ wallets: { applePay: 'never', googlePay: 'never' } }); o.captureMethod = 'automatic';";
   assert.deepEqual(paymentProblems(good), []);
+  assert.deepEqual(paymentProblems(good.replace("'automatic'", "'manual'")), ['the card field is not set to take the payment right away']);
+  assert.deepEqual(paymentProblems(good.replace("o.captureMethod = 'automatic';", '')), ['the card field is not set to take the payment right away']);
   assert.ok(paymentProblems(good.replace("applePay: 'never'", "applePay: 'auto'")).includes('the card field can show a wallet'));
   assert.ok(paymentProblems(good.replace("['card']", "['card', 'link']")).includes('the card field is not cards only'));
 });

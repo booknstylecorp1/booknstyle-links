@@ -1,0 +1,58 @@
+/* A service's picture, large over the page (pictures.js). Only the site's own look (/assets/editorial.css). */
+.pv-on, .pv-on body { overflow: hidden; }
+.pv { position: fixed; inset: 0; z-index: 60; color: var(--text); touch-action: none; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; animation: pv-in .28s var(--ease-out) both; }
+.pv:focus { outline: none; }
+.pv-shade { position: absolute; inset: 0; background: #07080D; opacity: var(--pv-shade, 1); }
+.pv-stage { position: absolute; inset: calc(76px + env(safe-area-inset-top, 0px)) 12px calc(76px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; justify-content: center; touch-action: none; cursor: zoom-in; }
+.is-zoomed .pv-stage { cursor: grab; }
+.pv-media { flex: none; display: block; border-radius: 16px; background: var(--navy-2); will-change: transform; pointer-events: none; }
+.pv-media[hidden] { display: none; }
+.pv-media.is-smooth { transition: transform .32s var(--ease-out); }
+.pv-media.from-right { animation: pv-right .34s var(--ease-out) backwards; }
+.pv-media.from-left { animation: pv-left .34s var(--ease-out) backwards; }
+.is-zoomed .pv-media { border-radius: 0; animation: none; }
+/* Its shape shows while it loads */
+.is-loading .pv-stage::before { content: ""; position: absolute; width: min(76vw, 420px); aspect-ratio: 1; border-radius: 16px; background: rgba(245, 244, 238, .05); }
+.pv-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: calc(14px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 14px calc(20px + env(safe-area-inset-left, 0px)); pointer-events: none; }
+.is-zoomed .pv-top { background: linear-gradient(180deg, rgba(7, 8, 13, .82), rgba(7, 8, 13, 0)); }
+.pv-top > * { pointer-events: auto; }
+.pv-words { min-width: 0; }
+.pv-name { margin: 0; font: 400 21px/1.2 var(--serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.pv-count { margin: 2px 0 0; font-size: 13px; color: var(--text-3); }
+.pv-count:empty { display: none; }
+.pv-btn {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border-radius: 50%; cursor: pointer; color: var(--text);
+  border: 1px solid rgba(245, 244, 238, .18); background: linear-gradient(180deg, rgba(60, 62, 78, .72), rgba(28, 29, 42, .78));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 10px 24px -12px rgba(0, 0, 0, .8); -webkit-tap-highlight-color: transparent;
+}
+.pv-btn[hidden] { display: none; }
+.pv-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pv-btn:hover { border-color: var(--champ-l); color: var(--champ-l); }
+.pv-btn:focus-visible { outline: 2px solid var(--champ); outline-offset: 3px; }
+.pv-play svg { fill: currentColor; stroke: none; }
+.pv-prev, .pv-next, .pv-play { position: absolute; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+.pv-prev { left: calc(16px + env(safe-area-inset-left, 0px)); }
+.pv-next { right: calc(16px + env(safe-area-inset-right, 0px)); }
+.pv-play { left: 50%; margin-left: -24px; }
+.pv-err { position: absolute; margin: 0; padding: 0 28px; max-width: 24em; text-align: center; font-size: 15px; color: var(--text-2); }
+.pv-sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pv.is-closing { animation: pv-out .22s ease-in both; pointer-events: none; }
+@media (min-width: 900px) {
+  .pv-stage { left: 96px; right: 96px; }
+  .pv-prev, .pv-next { bottom: auto; top: 50%; margin-top: -24px; }
+  .pv-prev { left: 28px; }
+  .pv-next { right: 28px; }
+}
+/* A phone on its side: the picture keeps the height */
+@media (max-height: 480px) {
+  .pv-stage { top: 8px; bottom: 8px; left: 80px; right: 80px; }
+  .pv-words { max-width: 30vw; }
+}
+@keyframes pv-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pv-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pv-right { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
+@keyframes pv-left { from { opacity: 0; transform: translateX(-48px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .pv, .pv.is-closing, .pv-media.from-right, .pv-media.from-left { animation: none; }
+  .pv-media.is-smooth { transition: none; }
+}
