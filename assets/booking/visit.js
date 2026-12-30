@@ -115,11 +115,11 @@
       }
       booking = res.data;
       // The note of a new card outlives a reload, and ends once the price is secured or the visit is off.
-      var note = S.readJson('session', S.NEWCARD_KEY);
+      var note = S.newCardNoteOf(booking.id);
       if (/^(authorized|paid)$/.test(String(booking.payment_status)) || !/^(pending|confirmed)$/.test(String(booking.status))) {
         unsecured = null;
-        if (note && note.id === booking.id) S.writeJson('session', S.NEWCARD_KEY, null);
-      } else if (!unsecured && note && note.id === booking.id) unsecured = { before: note.before === true, fresh: false };
+        if (note) S.keepNewCardNote(booking.id, null);
+      } else if (!unsecured && note) unsecured = { before: note.before === true, fresh: false };
       draw();
       // "Update card" on another page (#card): the card form, once.
       if (location.hash === '#card') {

@@ -49,7 +49,7 @@
   // The booking whose payment is under way, for /pay-return/ (a bank's
   // full-page check comes back there) and for a reload.
   var PAYING_KEY = 'bns-web-paying';
-  // A new card was saved, but the price isn't secured on it: { id, before } of that booking, for this tab.
+  // New cards saved while the price isn't secured on them: { booking id: { before } }, for this tab.
   var NEWCARD_KEY = 'bns-web-newcard';
   var DAYS_SHOWN = 21;
   var MAX_DAYS = 62; // 076's limit, the same as the app
@@ -307,6 +307,7 @@
       var token = s && s.access_token;
       setSession(null);
       lastEmail = '';
+      writeJson('session', NEWCARD_KEY, null);
       if (!token) return;
       return fetch(SUPABASE_URL + '/auth/v1/logout?scope=local', {
         method: 'POST', keepalive: true,
@@ -897,6 +898,12 @@
   }
 
   // Kept for /pay-return/ and a reload: which booking is being paid, and how.
+  function newCardNoteOf(id) { var all = readJson('session', NEWCARD_KEY); return (all && all[id]) || null; }
+  function keepNewCardNote(id, note) {
+    var all = readJson('session', NEWCARD_KEY) || {};
+    if (note) all[id] = note; else delete all[id];
+    writeJson('session', NEWCARD_KEY, Object.keys(all).length ? all : null);
+  }
   function rememberPaying(info) { writeJson('session', PAYING_KEY, info ? Object.assign({ at: Date.now() }, info) : null); }
 
   // After a payment step: the bank's check (3-D Secure) as often as the
@@ -1047,7 +1054,13 @@
   // Said on "You're booked" when that hold was refused.
   function holdRefusedNote(id) {
     return el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: 'Your booking is made. ' }), "We couldn't secure the service price on your card. Please update your card to keep your booking. ",
-      el('a', { class: 'bk-link', href: cardLink(id), text: C.CARD_DECLINED.button })]);
+      el('a', { class: 'bk-link', href: cardLink(id), text: C.CARD_DECLINED.button, on: { click: function (e) {
+        // An offer just booked has this address already: only a new load shows the booking.
+        if (location.pathname + location.search !== '/visit/?b=' + encodeURIComponent(id)) return;
+        e.preventDefault();
+        location.hash = 'card';
+        location.reload();
+      } } })]);
   }
   // The same for a new card just saved (`out`: finishPayment's answer): when the
   // server placed the hold on it already, there is nothing to ask.
@@ -1056,7 +1069,7 @@
   function holdOnNewCard(ctx, id, out, before) {
     return (out && out.hold === 'placed' ? Promise.resolve('fine') : askHold(ctx, id, out && out.stopped)).then(function (how) {
       var refused = how === 'refused' || (how === 'unknown' && !!out && out.hold === 'failed');
-      writeJson('session', NEWCARD_KEY, refused ? { id: id, before: before === true } : null);
+      keepNewCardNote(id, refused ? { before: before === true } : null);
       return refused;
     });
   }
@@ -1550,7 +1563,7 @@
     el: el, clear: clear, money: money, words: words, codeOf: codeOf, API: API, reveal: reveal, appCard: appCard,
     signInCard: signInCard, newClientCard: newClientCard, cardField: cardField, finishPayment: finishPayment,
     session: function () { return session; }, setSession: setSession, refresh: refreshIfNeeded,
-    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, cardLink: cardLink, NEWCARD_KEY: NEWCARD_KEY, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying, keepInView: keepInView,
+    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, cardLink: cardLink, newCardNoteOf: newCardNoteOf, keepNewCardNote: keepNewCardNote, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying, keepInView: keepInView,
     PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
     readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
     cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
@@ -1627,6 +1640,16 @@
       reveal(panel);
     }
     [list, gold].forEach(function (n) { if (n) { n.addEventListener('click', toUnsettled, true); n.addEventListener('keydown', toUnsettled, true); } });
+    // From the tap on Book until its answer, what is being booked can't be
+    // changed: another time or service then would be booked with no new tap.
+    function sending() { var b = B.ui && B.ui.bookBtn; return !!(b && b.isConnected && b.disabled && b.getAttribute('data-sent') === '1' && !reviewBox.hidden); }
+    function whileSending(e) {
+      if (!sending() || onPicture(e) || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') || e.target.closest('a[href]')) return;
+      if (!e.target.closest('button, label, input, select, [role="button"], .bk-svc')) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    [list, gold, panel].forEach(function (n) { if (n) { n.addEventListener('click', whileSending, true); n.addEventListener('keydown', whileSending, true); } });
 
     // What is still being put back (B.restore) stays saved, so a second quick reload loses nothing.
     function remember() {
@@ -1781,7 +1804,7 @@
           var nameNode = li.querySelector('.svc-name');
           var nm = nameNode && nameNode.firstChild ? String(nameNode.firstChild.textContent) : '';
           var key = li.getAttribute('data-svc');
-          var s = key && B.hidden[key] ? null : (key && services.filter(function (x) { return x.key === key; })[0]) || (byName[nm] && byName[nm].shift());
+          var s = key && B.hidden[key] ? null : (key && services.filter(function (x) { return x.key === key; })[0]) || (isShop && byName[nm] && byName[nm].shift());
           if (!s) {
             // A service the server would refuse: never shown, never tapped.
             if ((key && B.hidden[key]) || B.hiddenNames[nm]) { li.hidden = true; li.setAttribute('aria-hidden', 'true'); var off = nameNode; if (off) { off.removeAttribute('tabindex'); off.removeAttribute('role'); } }
@@ -1925,8 +1948,10 @@
     // `day`: the day to stay on, while it is still open.
     function loadDays(box, day) {
       clear(box);
+      sayWhy(box);
       box.appendChild(placeholderTimes());
       return proZoneAndWeek().then(function () {
+        if (!box.isConnected) return; // another service was opened meanwhile
         B.days = buildDays();
         var wanted = day || (B.restore && B.restore.day);
         var first = wanted ? dayAt(wanted) : -1;
@@ -1937,18 +1962,28 @@
           first = dayAt(wanted);
           if (first < 0) { B.daysShown = DAYS_SHOWN; B.days = buildDays(); }
         }
-        if (day && first >= 0 && !B.days[first].open) first = -1; // closed since
+        var from = 0;
+        if (day && first >= 0 && !B.days[first].open) { from = first; first = -1; } // closed since: the next open day
         // No day asked for: the first open day, moving on by itself while a
         // day has no open times left (today after the last time, say).
         B.autoDay = first < 0;
-        if (first < 0) for (var j = 0; j < B.days.length; j++) if (B.days[j].open) { first = j; break; }
+        function openFrom(j) { for (; j < B.days.length; j++) if (B.days[j].open) return j; return -1; }
+        if (first < 0) first = openFrom(from);
+        if (first < 0) first = openFrom(0);
         B.dayIndex = Math.max(0, first);
         drawTimes(box);
       }, function () {
+        if (!box.isConnected) return;
         clear(box);
+        sayWhy(box);
         box.appendChild(el('p', { class: 'bk-err', role: 'alert', text: words('times_failed') }));
-        box.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { loadDays(box); } } }));
+        box.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { loadDays(box, day); } } }));
       });
+    }
+    // Why the client is back at the times, over them.
+    function sayWhy(box) {
+      var why = B.timesNotice;
+      if (why) box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: typeof why === 'string' ? words(why) : wordsFor(why) }));
     }
     function dayAt(key) { for (var i = 0; i < B.days.length; i++) if (B.days[i].key === key) return i; return -1; }
     function buildDays() {
@@ -1997,7 +2032,7 @@
       var why = B.timesNotice;
       var moved = B.placeGone;
       if (moved) box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: words('place_changed') }));
-      if (why) box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: typeof why === 'string' ? words(why) : wordsFor(why) }));
+      sayWhy(box);
       B.timesNotice = null;
       B.placeGone = false;
       if (B.places.length > 1) box.appendChild(placePicker(box));
@@ -2024,6 +2059,7 @@
       if (sel) setTimeout(function () { var d = strip.children[B.dayIndex]; if (d) strip.scrollLeft = d.offsetLeft - strip.offsetLeft - (strip.clientWidth - d.offsetWidth) / 2; }, 0); // the strip only: the page never moves
       if (!sel || !sel.open) { clear(grid); grid.appendChild(el('p', { class: 'bk-help', text: 'Closed this day. Please pick another day.' })); return; }
       openTimesFor(sel).then(function (slots) {
+        if (!grid.isConnected) return; // drawn again meanwhile
         clear(grid);
         if (!slots.length && B.autoDay) {
           for (var n = B.dayIndex + 1; n < B.days.length && n <= B.dayIndex + 14; n++) {
@@ -2075,7 +2111,8 @@
     }
     // The service as it is now: a pro may change its name or minutes while the
     // page is open (its price and policy come with the server's words). true
-    // when what the client sees is no longer so. No answer: the server decides.
+    // when what the client sees is no longer so, 'gone' when it is switched off.
+    // No answer: the server decides.
     function serviceChanged() {
       var s = B.svc;
       if (isShop || !s || !s.id) return Promise.resolve(false);
@@ -2083,6 +2120,7 @@
         .then(function (r) { return r.ok ? r.json() : null; }), wait(4000)]).then(function (rows) {
         var now = Array.isArray(rows) && rows.filter(function (x) { return x.id === s.id; })[0];
         var min = now ? Number(now.duration_minutes) || 0 : 0;
+        if (Array.isArray(rows) && !now) return 'gone';
         if (!now || typeof now.name !== 'string' || (now.name === s.name && min === s.duration)) return false;
         s.name = now.name;
         s.duration = min;
@@ -2099,12 +2137,21 @@
     function whyNotNow() {
       var day = B.days[B.dayIndex];
       return Promise.all([serviceChanged(), openTimesFor(day)]).then(function (r) {
+        if (!B.slot) return 'slot_taken';
+        if (r[0] === 'gone') return 'not_bookable';
         if (!r[0]) return stillOpen(r[1]) ? null : 'slot_taken';
         // Longer or shorter now: its open times are worked out again.
         return openTimesFor(day).then(function (slots) { return { changed: true, open: stillOpen(slots) }; });
       });
     }
     function serviceNew(why) { if (why.open) { idle(B.ui); showReview(true, 'service_changed'); } else refuse('service_changed'); }
+    // The review card was drawn again while the check was under way: nothing is
+    // sent for the old one. What changed is said on the new one.
+    function drawnAgain(ui, why) {
+      if (B.ui === ui && B.slot) return false;
+      if (why && why.changed && B.slot && !reviewBox.hidden) showReview(true, 'service_changed');
+      return true;
+    }
     function minutesOf(slot) { var p = String(slot).split(':'); return Number(p[0]) * 60 + Number(p[1]); }
     function openTimesFor(day) {
       if (isShop) {
@@ -2168,6 +2215,8 @@
       B.toTimes = false;
       remember();
       API.count('time_chosen');
+      var over = !quiet && B.svc.li.querySelectorAll('.bk-times > .bk-notice');
+      if (over && over.length) keepPlace(B.svc.li.querySelector('.bk-slots') || B.svc.li, function () { Array.prototype.forEach.call(over, function (n) { n.parentNode.removeChild(n); }); });
       stripeReady().catch(function () { /* asked again by the card step */ }); // never before a time; the card box opens sooner
       hideBanner();
       panel.hidden = false;
@@ -2605,6 +2654,8 @@
       });
       if (another) { var cardH = B.card.node.querySelector('.bk-h3'); reveal(cardH, cardH); }
       else if (!quiet) reveal(reviewBox, h);
+      // Said after a tap on Book, far below it: brought onto the screen.
+      else if (notice) keepInView(reviewBox.querySelector('.bk-notice'), true);
     }
     // Changes something above `node` without moving `node` on the screen.
     function keepPlace(node, change) {
@@ -2620,18 +2671,19 @@
     var CODE_INSTEAD = { needs_code: 1, guest_off: 1, account_refused: 1, client_restricted: 1, account_limited: 1, account_closed: 1, client_dispute_open: 1 };
     function codeInstead(code) { return !!CODE_INSTEAD[code]; }
     function whyCode(code, res) { return code === 'needs_code' || code === 'guest_off' ? words('guest_off') : code === 'account_refused' ? words(code) : (res ? wordsFor(res) : words(code)) + ' ' + words('use_code'); }
-    function idle(ui) { ui.bookBtn.disabled = false; ui.bookBtn.textContent = 'Book'; }
+    function idle(ui) { ui.bookBtn.disabled = false; ui.bookBtn.removeAttribute('data-sent'); ui.bookBtn.textContent = 'Book'; }
     function joinAndBook() {
       var ui = B.ui;
       var v = ui.form().values();
       ui.bookBtn.disabled = true;
+      ui.bookBtn.setAttribute('data-sent', '1');
       ui.bookBtn.textContent = 'Booking';
       stopTimer();
       B.saved.email = v.email;
       remember();
       // Is the time still open? Before any account is made for it.
       whyNotNow().then(function (why) {
-        if (B.ui !== ui) return null;
+        if (drawnAgain(ui, why)) return null;
         if (why) { if (why.changed) serviceNew(why); else refuse(why); return null; }
         return turnstileToken(B.ctx.turnstile_site_key, 'signin').then(function (t) {
           return API.guest(Object.assign(v, { terms_version: termsVersion, handle: API.handle, turnstile_token: t }));
@@ -2888,6 +2940,7 @@
         return;
       }
       stopTimer();
+      btn.setAttribute('data-sent', '1');
       var chooser = B.card;
       function release(id) {
         unpaid = null;
@@ -2946,7 +2999,9 @@
         toReview().then(then);
       }
       // Is the time still open? Read again just before Book.
+      var ui = B.ui;
       whyNotNow().then(function (why) {
+        if (drawnAgain(ui, why)) return;
         if (why) { if (why.changed) serviceNew(why); else show(why); return; }
         return sendIdPhoto().then(function () { return true; }, function () { return false; }).then(function (sent) {
           if (!sent) { show('id_photo_failed'); return; }
