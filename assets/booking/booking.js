@@ -105,6 +105,12 @@
     try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
     if (focusNode) { focusNode.setAttribute('tabindex', '-1'); try { focusNode.focus({ preventScroll: true }); } catch (e) { focusNode.focus(); } }
   }
+  // The first thing to put right: on the screen, with the keyboard on it.
+  function keepInView(node, only) {
+    if (!node) return;
+    if (!only) { try { node.focus({ preventScroll: true }); } catch (e) { node.focus(); } }
+    try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' }); } catch (e) { /* old browser */ }
+  }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   // ---------------------------------------------------------------------
@@ -165,6 +171,10 @@
     forbidden: 'This booking belongs to another account. Sign in with the email you booked with.',
     not_found: "We couldn't find that booking.",
     open_in_app: 'Please open this booking in the BookNStyle app.',
+    // Said over the times: the place picked before is no longer one of the pro's.
+    place_changed: 'The place for this booking changed. Please pick a time again.',
+    // The pro takes payment in person right now, and that one line was missing from the policies read first.
+    in_person_words: 'You pay this pro in person. Please read the policies once more and check the box.',
     outside_hours: "That time is outside your pro's hours. Please pick another time.",
     reschedule_refused: "This booking can't move to that time. Please check the reschedule policy, or message your pro in the app.",
     // The page doesn't know how a payment ended (the connection dropped, say):
@@ -1035,7 +1045,7 @@
   function holdOnNewCard(ctx, id, out) { return out && out.hold === 'placed' ? Promise.resolve(false) : holdNow(ctx, id); }
   // Said when that hold was refused. `action`: the way to use another card.
   function newCardNote(action) {
-    return el('div', { class: 'bk-notice bk-newcard', role: 'status' }, ["Your new card is saved, but the service price isn't secured on it yet. We'll try again soon and email you if it doesn't work. You can also use another card. ", action]);
+    return el('div', { class: 'bk-notice bk-cardnote bk-newcard', role: 'status' }, ["Your new card is saved, but the service price isn't secured on it yet. We'll try again soon and email you if it doesn't work. You can also use another card. ", action]);
   }
   // The card, the bot check, the web payment function, the bank's checks.
   function payAndSettle(o) {
@@ -1058,7 +1068,8 @@
   // own step, and go on only when it answers that the booking was let go, so
   // there is never a second booking or charge beside this one.
   // o: { ctx, id, container, siteKey, r (what is known; none: ask now), onSettled(r),
-  //      onLeave('card' | 'time') (the booking is let go: on to that step) }
+  //      onLeave('card' | 'time') (the booking is let go: on to that step),
+  //      ways: which of the two this page can really go on to, ['card', 'time'] }
   function unsettledCard(o) {
     var box = o.container;
     function ask() { return settleNow(o.ctx, o.id).then(got); }
@@ -1113,8 +1124,8 @@
         };
       }
       if (r.code === 'bank_check_cancelled' && o.onLeave) {
-        button('btn btn--gold btn--block bk-othercard', 'Try another card', 'One moment', leave('card'));
-        button('btn btn--ghost btn--block bk-othertime', 'Pick another time', 'One moment', leave('time'));
+        if (o.ways.indexOf('card') >= 0) button('btn btn--gold btn--block bk-othercard', 'Try another card', 'One moment', leave('card'));
+        if (o.ways.indexOf('time') >= 0) button('btn btn--ghost btn--block bk-othertime', 'Pick another time', 'One moment', leave('time'));
         box.appendChild(said);
       }
       button('bk-link bk-again', 'Check again', 'Checking', function (idle) {
@@ -1176,7 +1187,7 @@
       var radio = function (value, label) {
         var id = 'bk-card-' + value.replace(/[^A-Za-z0-9_-]/g, '');
         var input = el('input', { type: 'radio', name: 'bk-card', id: id, value: value, checked: choice === value, class: 'bk-check-input' });
-        input.addEventListener('change', function () { choice = value; fieldBox.hidden = value !== 'new'; if (value === 'new') mount(); });
+        input.addEventListener('change', function () { choice = value; cardErr.hidden = true; fieldBox.hidden = value !== 'new'; if (value === 'new') mount(); });
         radios.appendChild(el('label', { class: 'bk-radio', for: id }, [input, el('span', { text: label })]));
       };
       cards.forEach(function (c) { radio(c.id, cardName(c.brand, c.last4)); });
@@ -1193,7 +1204,7 @@
       plan: JSON.stringify(o.plan),
       offers: cardOffers(o),
       typed: function () { return choice === 'new' && !!(field && field.complete()); },
-      say: function (text) { cardErr.textContent = text || ''; cardErr.hidden = !text; if (text && choice === 'new' && field) field.check(); },
+      say: function (text) { cardErr.textContent = text || ''; cardErr.hidden = !text; if (text && choice === 'new' && field && !field.complete()) field.check(); },
       ready: function () { return choice !== 'new' || !!(field && field.complete()); },
       // { saved_card } or { confirmation_token } for the payment function, or { error }.
       token: function () {
@@ -1520,7 +1531,7 @@
     el: el, clear: clear, money: money, words: words, codeOf: codeOf, API: API, reveal: reveal, appCard: appCard,
     signInCard: signInCard, newClientCard: newClientCard, cardField: cardField, finishPayment: finishPayment,
     session: function () { return session; }, setSession: setSession, refresh: refreshIfNeeded,
-    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying,
+    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying, keepInView: keepInView,
     PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
     readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
     cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
@@ -1550,6 +1561,9 @@
       card: null,           // the Stripe card field
       unsettled: false,     // a payment whose end nobody knows yet: nothing else can be booked here
       toTimes: false,       // the client asked for another time: the times come into view once they are drawn
+      placeGone: false,     // the place picked before is no longer one of the pro's: said over the times
+      ownMode: undefined,   // the pro's own setting (card or cash), read only when they can be paid in person only right now
+      wordsWhy: 'policy_changed', // why the box has to be checked again after the server's words came
       another: false,       // the client asked for another card: the card step opens on a new one
       block: null,          // { text, app }: why this client can't book now
       place: null,          // the pro's place this booking is at
@@ -1595,12 +1609,16 @@
     }
     [list, gold].forEach(function (n) { if (n) { n.addEventListener('click', toUnsettled, true); n.addEventListener('keydown', toUnsettled, true); } });
 
+    // What is still being put back (B.restore) stays saved, so a second quick reload loses nothing.
     function remember() {
+      var back = B.restore || {};
       var keep = {
         svc: B.svc ? B.svc.key : null,
-        day: B.days[B.dayIndex] ? B.days[B.dayIndex].key : null,
-        slot: B.slot ? B.slot.start.toISOString() : null,
-        pro: B.slot && B.slot.pro ? B.slot.pro.proId : null,
+        place: B.place ? B.place.id : null,
+        choice: B.choice,
+        day: B.days[B.dayIndex] ? B.days[B.dayIndex].key : back.day || null,
+        slot: B.slot ? B.slot.start.toISOString() : back.slot || null,
+        pro: B.slot ? (B.slot.pro ? B.slot.pro.proId : null) : back.pro || null,
         email: B.saved.email || null,
         stage: B.saved.stage || null,
         why: B.saved.why || null,
@@ -1789,12 +1807,31 @@
       }
     }
 
+    // The gold button with several services: what to do next, over the list, and one soft light on
+    // the rows, so the tap is always answered. Gone once a service is opened.
+    var chooseLine = null;
+    function light(node) { node.classList.remove('bk-lit'); void node.offsetWidth; node.classList.add('bk-lit'); }
+    function askService() {
+      if (!chooseLine) {
+        chooseLine = el('p', { class: 'bk-choose', text: 'Choose a service to see its times.' });
+        list.parentNode.insertBefore(chooseLine, list);
+      }
+      light(list);
+      reveal(chooseLine, chooseLine);
+    }
+    function serviceChosen(li) {
+      list.classList.remove('bk-lit');
+      if (!chooseLine) return;
+      keepPlace(li, function () { chooseLine.parentNode.removeChild(chooseLine); chooseLine = null; });
+    }
+
     // ---- Step 2: date strip and open times, in place under the service --
     var services = [];
     function opened(s, on) { s.li.classList.toggle('is-open', on); s.opener.setAttribute('aria-expanded', on ? 'true' : 'false'); }
     // byPage: the only service's times, shown before any tap.
     function pick(s, li, byPage) {
       if (B.svc === s && li.querySelector('.bk-times')) return;
+      serviceChosen(li);
       services.forEach(function (x) { if (x.li) { opened(x, false); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
       if (B.restore && B.restore.svc !== s.key) B.restore = null;
       B.svc = s;
@@ -1841,9 +1878,13 @@
       return proZoneAndWeek().then(function () {
         B.days = buildDays();
         var wanted = B.restore && B.restore.day;
-        var first = -1;
-        for (var i = 0; i < B.days.length; i++) {
-          if (wanted && B.days[i].key === wanted) { first = i; break; }
+        var first = wanted ? dayAt(wanted) : -1;
+        // Picked under "Later dates": those days too, and only when it really is one of them.
+        if (wanted && first < 0 && B.daysShown < MAX_DAYS) {
+          B.daysShown = MAX_DAYS;
+          B.days = buildDays();
+          first = dayAt(wanted);
+          if (first < 0) { B.daysShown = DAYS_SHOWN; B.days = buildDays(); }
         }
         // No day asked for: the first open day, moving on by itself while a
         // day has no open times left (today after the last time, say).
@@ -1857,6 +1898,7 @@
         box.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { loadDays(box); } } }));
       });
     }
+    function dayAt(key) { for (var i = 0; i < B.days.length; i++) if (B.days[i].key === key) return i; return -1; }
     function buildDays() {
       var out = [];
       if (isShop) {
@@ -1885,6 +1927,10 @@
           B.place = p;
           week = null; zone = null;
           B.slot = null;
+          B.restore = null;
+          B.another = false;
+          B.days = [];
+          remember();
           hideAfterTimes();
           applyPriceDisplay();
           loadDays(box);
@@ -1896,7 +1942,12 @@
     var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     function drawTimes(box) {
       clear(box);
-      if (B.timesNotice) { box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: typeof B.timesNotice === 'string' ? words(B.timesNotice) : wordsFor(B.timesNotice) })); B.timesNotice = null; }
+      var why = B.timesNotice;
+      var moved = B.placeGone;
+      if (moved) box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: words('place_changed') }));
+      if (why) box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: typeof why === 'string' ? words(why) : wordsFor(why) }));
+      B.timesNotice = null;
+      B.placeGone = false;
       if (B.places.length > 1) box.appendChild(placePicker(box));
       var strip = el('div', { class: 'bk-days', role: 'listbox', 'aria-label': 'Day' });
       B.days.forEach(function (d, i) {
@@ -1905,7 +1956,7 @@
           'aria-selected': i === B.dayIndex ? 'true' : 'false', disabled: !d.open,
           'aria-label': d.date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (d.open ? '' : ', closed')
         }, [el('span', { class: 'bk-dow', text: DOW[d.date.getDay()] }), el('span', { class: 'bk-dnum', text: String(d.date.getDate()) }), el('span', { class: 'bk-mon', text: MON[d.date.getMonth()] })]);
-        b.addEventListener('click', function () { B.autoDay = false; B.dayIndex = i; B.slot = null; hideAfterTimes(); remember(); drawTimes(box); });
+        b.addEventListener('click', function () { B.autoDay = false; B.dayIndex = i; B.slot = null; B.restore = null; B.another = false; hideAfterTimes(); remember(); drawTimes(box); });
         strip.appendChild(b);
       });
       if (B.daysShown < MAX_DAYS) {
@@ -1924,11 +1975,12 @@
         clear(grid);
         if (!slots.length && B.autoDay) {
           for (var n = B.dayIndex + 1; n < B.days.length && n <= B.dayIndex + 14; n++) {
-            if (B.days[n].open) { B.dayIndex = n; drawTimes(box); return; }
+            // Drawn again on the next day: what was said over the times is said there too.
+            if (B.days[n].open) { B.dayIndex = n; B.timesNotice = why; B.placeGone = moved; drawTimes(box); return; }
           }
           B.autoDay = false;
         }
-        if (!slots.length) { grid.appendChild(el('p', { class: 'bk-help', text: 'No open times this day. Please pick another day.' })); return; }
+        if (!slots.length) { grid.appendChild(el('p', { class: 'bk-help', text: 'No open times this day. Please pick another day.' })); toTimesNow(); putBack(sel, slots, box, grid, {}); return; }
         B.autoDay = false;
         // Morning, Afternoon and Evening, as in the app: a day of quarter hours reads at a glance.
         var btnOf = {};
@@ -1944,24 +1996,30 @@
             g.appendChild(b);
           });
         });
-        // The list was drawn again under a moving page (Safari stops the move there): into view now.
-        if (B.toTimes) { B.toTimes = false; reveal(B.svc.li); toOpener(); }
-        // Back after a reload: the same time, if it is still open.
-        if (!B.slot && B.restore && B.restore.slot) {
-          var again = slots.filter(function (t) { return t.start.toISOString() === B.restore.slot; })[0];
-          var btnAgain = again ? btnOf[again.start.getTime()] : null;
-          if (again) chooseTime(again, grid, btnAgain, true);
-          else {
-            B.restore = null;
-            // "Try another card" after a reload, and the time went meanwhile.
-            if (B.another) { B.another = false; box.insertBefore(el('p', { class: 'bk-notice', role: 'alert', text: words('slot_taken') }), box.firstChild); reveal(B.svc.li); }
-          }
-        }
+        toTimesNow();
+        putBack(sel, slots, box, grid, btnOf);
+        if (B.unsettled) restTimes();
       }, function () {
         clear(grid);
         grid.appendChild(el('p', { class: 'bk-err', role: 'alert', text: words('times_failed') }));
         grid.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { drawTimes(box); } } }));
       });
+    }
+    // The list was drawn again under a moving page (Safari stops the move there): into view now.
+    function toTimesNow() { if (B.toTimes) { B.toTimes = false; reveal(B.svc.li); toOpener(); } }
+    // Back after a reload: the same time (and at a shop the same pro), if it is still open.
+    function putBack(sel, slots, box, grid, btnOf) {
+      var r = B.restore;
+      if (B.slot || !r || !r.slot) return;
+      var again = slots.filter(function (t) { return t.start.toISOString() === r.slot && (!r.pro || !t.pros || t.pros.some(function (p) { return p.proId === r.pro; })); })[0];
+      if (again) { chooseTime(again, grid, btnOf[again.start.getTime()], true); return; }
+      B.restore = null;
+      if (!B.another) return;
+      // "Try another card", and the time can't be put back: taken only when its own day is the one shown.
+      B.another = false;
+      if (sel.key === r.day) box.insertBefore(el('p', { class: 'bk-notice', role: 'alert', text: words(new Date(r.slot) <= new Date() ? 'time_passed' : 'slot_taken') }), box.firstChild);
+      reveal(B.svc.li);
+      toOpener();
     }
     function minutesOf(slot) { var p = String(slot).split(':'); return Number(p[0]) * 60 + Number(p[1]); }
     function openTimesFor(day) {
@@ -2043,14 +2101,14 @@
     // the tax out is never shown as the total.
     function toReview(quiet) {
       if (!session && guestsWelcome()) {
-        return taxReady().then(function (ok) {
+        return factsReady().then(function (ok) {
           if (!ok) { stuck(function () { toReview(quiet); }); return; }
           showReview(quiet);
           // Back after a reload while waiting for the code (Instagram, when the client goes to Mail).
           if (B.saved.stage === 'code' && B.saved.email) toCode({ why: B.saved.why, resumed: true });
         });
       }
-      return Promise.all([loadMe(), taxReady()]).then(function (r) {
+      return Promise.all([loadMe(), factsReady()]).then(function (r) {
         if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
         if (B.me.needs_details) { moreDetails(); return; }
         if (!r[1]) { stuck(function () { toReview(quiet); }); return; }
@@ -2078,6 +2136,23 @@
         return true;
       });
       return taxRead;
+    }
+    function factsReady() { return Promise.all([taxReady(), ownModeReady()]).then(function (r) { return r[0]; }); }
+    // A pro who takes card and cash, whose card payments can't run right now, is paid in person only
+    // (225), and the server's policies then have one more line. A pro whose own setting is cash looks
+    // the same in the context but has no such line, so the setting itself is read then (public, the
+    // read the app makes too: profiles.payment_mode). Without an answer the page goes on, and says
+    // why the box is asked for twice.
+    function ownModeReady() {
+      if (payOptions() !== 'cash_only' || B.ownMode !== undefined) return Promise.resolve();
+      var read = C.db.from('profiles').select('payment_mode').eq('id', B.ctx.pro.id).maybeSingle();
+      return Promise.race([Promise.resolve(read).then(function (r) { if (!r.error) B.ownMode = (r.data && r.data.payment_mode) || null; }, function () {}), wait(4000)]);
+    }
+    // The way to pay the policies are written for, or null: the pro's own setting says it all.
+    function choiceInWords(f) {
+      if (f.mode === 'deposit') return null;
+      var ways = payOptions();
+      return ways === 'both' ? B.choice : ways === 'cash_only' && B.ownMode === 'card' ? 'in_person' : null;
     }
     // The ways this pro takes payment at this place now (225, from the server):
     // 'both' lets the client choose; the first deposit rule stays the server's.
@@ -2178,7 +2253,7 @@
       var facts = { paymentMode: f.mode, priceCents: f.priceCents, depositCents: f.depositCents, depositRefundable: f.depositRefundable, rescheduleCutoffHours: B.ctx.pro.reschedule_cutoff_hours };
       var lines = C.policyLines(facts, { freeRescheduleLine: C.RESCHEDULE_FREE_LINE, proCancelLine: C.PRO_CANCEL_CREDIT_TERMS });
       return C.buildWebPolicyAck({ proName: B.ctx.pro.name, policy: B.ctx.pro.cancellation_policy, facts: facts, lines: lines, termsVersion: termsVersion, appVersion: WEB_VERSION,
-        paymentChoice: payOptions() === 'both' && f.mode !== 'deposit' ? B.choice : null, taxCents: B.choice === 'in_person' ? taxFor(f) : 0 });
+        paymentChoice: choiceInWords(f), taxCents: choiceInWords(f) === 'in_person' ? taxFor(f) : 0 });
     }
     function whenText() {
       var z = isShop ? shopPage.shop.time_zone : zone;
@@ -2209,6 +2284,12 @@
     // The words of the policy lines, in one order: the database sends a line's
     // parts back in its own order (key, text, label), and that is not a change.
     function lineWords(ack) { return JSON.stringify((Array.isArray(ack.lines) ? ack.lines : []).map(function (l) { return [l.key, l.label, l.text]; })); }
+    // Only the "Paying in person" line is new, at a pro whose card payments can't run right now.
+    function inPersonOnly(w, shown) {
+      return w.payment_choice === 'in_person' && w.pay_options === 'cash_only' && !shown.payment_choice &&
+        w.label_text === shown.label_text && w.button_line === shown.button_line && w.policy_text_shown === shown.policy_text_shown &&
+        lineWords({ lines: (w.lines || []).filter(function (l) { return l.key !== 'in_person'; }) }) === lineWords(shown);
+    }
     function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, lineWords(ack), B.factsKey]); }
 
     // notice: a code whose words go at the top (the amounts just changed, say).
@@ -2257,7 +2338,7 @@
       top.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
 
       // Card or in person, when the pro takes both (225), the app's choice.
-      if (payOptions() === 'both' && f.mode !== 'deposit') top.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; showReview(true); }));
+      if (payOptions() === 'both' && f.mode !== 'deposit') top.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; remember(); showReview(true); }));
 
       // The money, itemized (section 2, step 4), from the facts above. The
       // server decides every amount and checks them again before any charge.
@@ -2363,6 +2444,8 @@
       var ui = B.ui = {
         bookBtn: bookBtn, bookErr: bookErr, tick: tick, facts: f, money: m, taxCents: taxCents, coding: null,
         form: function () { return form; },
+        // The policies have to be read again: why, right under their box, with the box on the screen.
+        readAgain: function (text) { agreeErr.textContent = text; agreeErr.hidden = false; keepInView(tick); },
         // The form has done its part: who is booking, in its place, with the button staying where it is on the screen.
         joined: function () {
           keepPlace(bookBtn, function () { ui.coding = null; form = null; clear(who); whoIsBooking(); if (newTerms && newTerms.parentNode) newTerms.parentNode.removeChild(newTerms); });
@@ -2386,7 +2469,7 @@
         B.serverWords[wordsKey(f.serviceId)] = w;
         setTerms(w);
         // The pro takes payment another way now: the client's choice follows the server's.
-        if (w.payment_choice) B.choice = w.payment_choice;
+        if (w.payment_choice && w.pay_options !== 'cash_only') B.choice = w.payment_choice;
         if (w.pay_options && B.place) B.place.pay_options = w.pay_options;
         B.serverWords[wordsKey(f.serviceId)] = w;
         if (typeof w.sales_tax_cents === 'number') B.taxTold[taxKey(f)] = w.sales_tax_cents;
@@ -2396,6 +2479,7 @@
         }
         var changed = w.label_text !== B.ack.label_text || w.button_line !== B.ack.button_line ||
           w.policy_text_shown !== B.ack.policy_text_shown || lineWords(w) !== lineWords(B.ack);
+        B.wordsWhy = inPersonOnly(w, B.ack) ? 'in_person_words' : 'policy_changed';
         B.ack = w;
         if (!changed) { if (tick.checked) B.agreed = agreedKey(w); return 'same'; }
         labelWithTerms(tickText, w.label_text);
@@ -2436,12 +2520,6 @@
       });
       if (another) { var cardH = B.card.node.querySelector('.bk-h3'); reveal(cardH, cardH); }
       else if (!quiet) reveal(reviewBox, h);
-    }
-    // The first thing to put right: on the screen, with the keyboard on it.
-    function keepInView(node, only) {
-      if (!node) return;
-      if (!only) { try { node.focus({ preventScroll: true }); } catch (e) { node.focus(); } }
-      try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' }); } catch (e) { /* old browser */ }
     }
     // Changes something above `node` without moving `node` on the screen.
     function keepPlace(node, change) {
@@ -2582,10 +2660,21 @@
       if (more) more.parentNode.removeChild(more);
     }
     function sayText(text) { B.ui.bookErr.textContent = text; B.ui.bookErr.hidden = false; }
+    // Answers about the card itself: said by the card field, with that step on the screen, and only there.
+    var CARD_SAID = { declined: 1, card_incomplete: 1, wallet_card: 1, not_a_card: 1, banned_card: 1, card_not_yours: 1, shop_card_refused: 1, bank_check_failed: 1 };
     function say(res) {
+      var code = typeof res === 'string' ? res : codeOf(res);
       clearSaid();
+      if (CARD_SAID[code] && B.card && B.card.node.parentNode === reviewBox && !reviewBox.hidden) {
+        var cardH = B.card.node.querySelector('.bk-h3');
+        B.card.say(typeof res === 'string' ? words(res) : wordsFor(res));
+        cardH.setAttribute('tabindex', '-1');
+        try { cardH.focus({ preventScroll: true }); } catch (e) { cardH.focus(); }
+        keepInView(B.card.node, true);
+        return;
+      }
       sayText(typeof res === 'string' ? words(res) : wordsFor(res));
-      if (IN_THE_APP[typeof res === 'string' ? res : codeOf(res)]) { var a = appLine(); if (a) reviewBox.appendChild(a); }
+      if (IN_THE_APP[code]) { var a = appLine(); if (a) reviewBox.appendChild(a); }
     }
     function stillOpen(slots) { return slots.some(function (t) { return t.start.getTime() === B.slot.start.getTime(); }); }
     // An answer that stops the booking: why, and the way on.
@@ -2706,7 +2795,7 @@
             B.wordsAsked = B.askWords();
             return;
           }
-          if (B.ui.tick.checked) book(f, m, taxCents); else { say('policy_changed'); keepInView(B.ui.tick); }
+          if (B.ui.tick.checked) book(f, m, taxCents); else B.ui.readAgain(words(B.wordsWhy));
         });
         return;
       }
@@ -2805,6 +2894,7 @@
             var fresh = res.data && res.data.words && B.showWords ? B.showWords(res.data.words) : '';
             if (fresh !== 'rebuilt' && codeOf(res) === 'tax_changed') { taxTold(res.data.sales_tax_cents, res); return; }
             show(res);
+            if (fresh === 'changed' && B.wordsWhy === 'in_person_words') { clearSaid(); B.ui.readAgain(words(B.wordsWhy)); }
             if (fresh === 'rebuilt') B.ui.bookErr.hidden = true;
             return;
           }
@@ -2889,6 +2979,14 @@
         var openPlaces = B.places.filter(function (p) { return p.open !== false; });
         if (openPlaces.length) B.places = openPlaces;
         B.place = B.places.filter(function (p) { return B.ctx.location && p.id === B.ctx.location.id; })[0] || B.places[0] || null;
+        // Back after a reload or the bank's page: the place and the way to pay picked before,
+        // ahead of everything that is read or drawn for a place.
+        if (B.restore && B.saved.place) {
+          var kept = B.places.filter(function (p) { return p.id === B.saved.place; })[0];
+          if (kept) B.place = kept;
+          else { B.placeGone = B.toTimes = true; B.restore.day = B.restore.slot = B.restore.pro = null; }
+        }
+        if (payOptions() === 'both' && B.saved.choice === 'in_person') B.choice = 'in_person';
         if (!(B.ctx.services || []).length) return { message: words('not_taking_bookings') };
       }
       return skinRules.then(skinFilter).then(go);
@@ -2898,20 +2996,31 @@
     // left(how): the client let it go for another card or another time.
     function unsettled(id, r, after, left) {
       B.unsettled = true;
+      restTimes();
       stopTimer();
       dropCard();
       if (cta) cta.hidden = true;
       reviewBox.hidden = true;
       panel.hidden = false;
       detailsBox.hidden = false;
-      unsettledCard({ ctx: B.ctx, id: id, container: detailsBox, siteKey: B.ctx.turnstile_site_key, r: r, onSettled: function (r2) {
+      unsettledCard({ ctx: B.ctx, id: id, container: detailsBox, siteKey: B.ctx.turnstile_site_key, r: r, ways: ['card', 'time'], onSettled: function (r2) {
         B.unsettled = false;
+        restTimes();
         after(r2);
       }, onLeave: function (how) {
         B.unsettled = false;
+        restTimes();
         left(how);
       } });
       reveal(detailsBox);
+    }
+    // While a payment is unsettled the days and times rest: dimmed, and said so to a screen reader.
+    // The guard above (toUnsettled) is what stops a tap.
+    function restTimes() {
+      var box = B.svc && B.svc.li && B.svc.li.querySelector('.bk-times');
+      if (!box) return;
+      box.classList.toggle('is-resting', B.unsettled);
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { if (B.unsettled) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); });
     }
     // The keyboard on the open service, over its times.
     function toOpener() { if (B.svc && B.svc.opener) B.svc.opener.focus({ preventScroll: true }); }
@@ -2941,22 +3050,29 @@
         rememberPaying(null);
         if (cta) cta.hidden = false;
         if (session && !B.me) loadMe();
-        // Back to the same service: its times, or the same time with the card step open.
         page.firstLi = null;
         page.firstGold = false;
-        if (how === 'card') B.another = !!B.restore;
-        else { B.toTimes = true; if (B.restore) B.restore.slot = null; }
-        carryOn();
-        if (!B.svc) { B.another = B.toTimes = false; hideAfterTimes(); reveal(list); return; }
-        if (how === 'time') { reveal(B.svc.li); toOpener(); }
+        backOn(how, carryOn);
       });
       return true;
     }
+    // Back to the same service: its times, or the same time with the card step open.
+    function backOn(how, carryOn) {
+      if (how === 'card' && B.restore && B.restore.slot) B.another = true;
+      else { B.toTimes = true; if (B.restore) B.restore.slot = null; }
+      carryOn();
+      if (!B.svc) { B.another = B.toTimes = false; hideAfterTimes(); reveal(list); return; }
+      if (B.toTimes) { reveal(B.svc.li); toOpener(); }
+    }
     function go() {
+      // Left by /pay-return/ for this one visit: the step to open on ("Try another card", "Pick another time").
+      var openOn = B.saved.open;
+      if (openOn) { delete B.saved.open; writeJson('session', CHECKOUT_KEY + ':' + location.pathname, B.saved); }
       drawRest();
       services = wireServices();
       applyPriceDisplay();
       taxReady().then(applyPriceDisplay);
+      ownModeReady();
       if (session) loadMe();
       // The gold button starts booking in place (section 2): the only service's
       // times, or the services themselves.
@@ -2964,10 +3080,11 @@
       function goldTap() {
         var one = bookable.length === 1 ? bookable[0] : services.length === 1 && services[0].li ? services[0] : null;
         if (one) { pick(one, one.li); reveal(one.li); }
-        else reveal(list);
+        else if (B.svc && B.svc.li.querySelector('.bk-times')) { reveal(B.svc.li); toOpener(); light(B.svc.li); }
+        else askService();
       }
       if (gold) gold.addEventListener('click', function (e) { e.preventDefault(); goldTap(); });
-      if (!unfinished(carryOn)) carryOn();
+      if (!unfinished(carryOn)) { if (openOn && !page.firstLi && !page.firstGold) backOn(openOn, carryOn); else carryOn(); }
       return true;
       function carryOn() {
         // Back after a reload (switching to Mail inside Instagram can reload the page).

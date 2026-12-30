@@ -138,9 +138,9 @@
     var declined = b.payment_status === 'hold_failed';
     // One line only. After a new card, a booking that said "declined" before may
     // still mean the card it had, so then the words about the new card show.
-    var newCard = live && b.can_update_card && unsecured && !(declined && !unsecured.before)
-      ? S.newCardNote(el('button', { type: 'button', class: 'bk-link', text: C.CARD_DECLINED.button, on: { click: function () { updateCard(panel); } } })) : null;
-    var cardNote = newCard || (declined && live ? el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: C.CARD_DECLINED.title + '. ' }), C.CARD_DECLINED.body]) : null);
+    var another = live && b.can_update_card ? el('button', { type: 'button', class: 'bk-link', text: C.CARD_DECLINED.button, on: { click: function () { updateCard(panel); } } }) : null;
+    var newCard = another && unsecured && !(declined && !unsecured.before) ? S.newCardNote(another) : null;
+    var cardNote = newCard || (declined && live ? el('div', { class: 'bk-notice' + (another ? ' bk-cardnote' : ''), role: 'status' }, [el('strong', { text: C.CARD_DECLINED.title + '. ' }), C.CARD_DECLINED.body + ' ', another]) : null);
     if (cardNote) root.appendChild(cardNote);
     var box = S.bookingBox(b);
     if (live) box.appendChild(S.calendarLink(b));
