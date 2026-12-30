@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-jCB7zBNRtOUynrPE9+gxdu3IJGpF/fqbhuMjahSvzok='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-hdmVb1FEumhDbV16mlxZEF9+wi3Q3wOVMZ7sy7m8/58='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -83,7 +83,8 @@
   opens here instead, the page says their pro booked them, to get the app
   and tap the link in their text or email again, and "Open your booking" uses the
   app's own address (booknstyle://offer/<token>, or an intent: link on
-  Android). On a computer it asks them to open the link on their phone. It
+  Android). On an iPhone the gold button is the App Store and "Open your
+  booking" is the small line under it (storeFirst, Dec 30 2026). On a computer it asks them to open the link on their phone. It
   reads nothing and never shows the pro, the time or the price.
 
   Oct 30 2026 (owner, Luxury Refinement R6, R21 step one):
@@ -102,6 +103,8 @@
   .card .btn { margin-top: 28px; }
   .note { color: var(--text-3); font-size: 14px; margin: 28px 0 0; }
   .note:not([hidden]) + .stores { margin-top: 14px; }
+  .stores[hidden] { display: none; }
+  .note a { color: var(--champ-l); display: inline-block; padding: 12px 4px; text-decoration: underline; text-underline-offset: 3px; }
   /* Before launch: the website's faded "soon" badges, not links */
   .stores span { opacity: .55; filter: grayscale(.2); }
   .qr { display: block; width: 184px; height: 184px; margin: 28px auto 0; padding: 12px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 18px 40px -16px rgba(0, 0, 0, .7); }
@@ -382,6 +385,7 @@
       : 'booknstyle://' + path;
     $('open').firstChild.nodeValue = 'Open your invite ';
     if (live) $('note').textContent = "Don't have the app yet?";
+    storeFirst(onAndroid, 'Open your invite');
   }
 
   // A booking the client's pro made: get the app, then the same link opens
@@ -412,6 +416,29 @@
       : 'booknstyle://' + path;
     $('open').firstChild.nodeValue = 'Open your booking ';
     if (live) $('note').textContent = "Don't have the app yet?";
+    if (storeFirst(onAndroid, 'Open your booking')) {
+      $('sub').textContent = 'Get the app, then tap the link in your text or email again to see the time and confirm.';
+    }
+  }
+
+  // Dec 30 2026: on an iPhone this page shows when the app isn't there, and
+  // Safari answers the app's own address with "the address is invalid". So
+  // the gold button is the App Store, and the app's address is the quiet
+  // line under it, for an email app that opened the link in its own browser.
+  // Android is unchanged: its intent: link goes to Google Play by itself.
+  function storeFirst(onAndroid, words) {
+    var store = storeLink('appStore');
+    if (onAndroid || !store) return false;
+    var inApp = document.createElement('a');
+    inApp.id = 'in-app';
+    inApp.href = $('open').href;
+    inApp.textContent = words;
+    $('open').href = store;
+    $('open').firstChild.nodeValue = 'Get the app ';
+    $('note').textContent = 'Already have the app? ';
+    $('note').appendChild(inApp);
+    $('stores').hidden = true;
+    return true;
   }
 
   // The reset email's button (?to=reset-password&token_hash=…): set the new

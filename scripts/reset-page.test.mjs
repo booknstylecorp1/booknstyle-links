@@ -54,6 +54,7 @@ class El {
     this.attrs = {};
     this.listeners = {};
     this.focused = false;
+    this.firstChild = { nodeValue: '' };
   }
   // Like the DOM: setting the text replaces what was inside.
   get textContent() { return this._text; }
@@ -467,6 +468,24 @@ test('without ?to=reset-password the page is the plain Open BookNStyle page', ()
   assert.equal(p.$('renew').hidden, true);
   assert.deepEqual(p.history, []);
   assert.equal(p.headScripts().length, 0);
+});
+
+test('a booking a pro made (?offer=): an iPhone gets the App Store on the gold button, never a dead address (Dec 30 2026)', () => {
+  const token = 'a'.repeat(32);
+  const ios = openPage({ search: '?offer=' + token });
+  assert.equal(ios.$('open').href, 'https://apps.apple.com/app/id6813224710');
+  assert.equal(ios.$('note').text, 'Already have the app? Open your booking');
+  assert.equal(ios.$('note').children[0].href, 'booknstyle://offer/' + token);
+  assert.equal(ios.$('stores').hidden, true, 'no second App Store button');
+  const android = openPage({ search: '?offer=' + token, ua: ANDROID });
+  assert.equal(android.$('open').href, 'intent://offer/' + token + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end');
+  assert.equal(android.$('stores').hidden, false);
+  const mac = openPage({ search: '?offer=' + token, ua: MAC });
+  assert.equal(mac.$('open').hidden, true);
+  assert.equal(openPage({ search: '?offer=short' }).$('open').hidden, true);
+  const join = openPage({ search: '?join=' + 'b'.repeat(64) });
+  assert.equal(join.$('open').href, 'https://apps.apple.com/app/id6813224710');
+  assert.equal(join.$('note').children[0].href, 'booknstyle://shop/join/' + 'b'.repeat(64));
 });
 
 test('security policy: the inline script is listed, plus only the pinned supabase-js and BookNStyle Supabase', () => {
