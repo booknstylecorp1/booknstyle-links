@@ -91,6 +91,9 @@
   function switchAccount() { S.signOut().then(function () { signIn(); }); }
 
   var booking = null;
+  // The hold on the new card just saved was refused: { before (the booking said
+  // so already, about the card it had), fresh (not on the screen yet) }.
+  var unsecured = null;
   function load() {
     if (!S.session()) { signIn(); return; }
     API.booking(id).then(function (res) {
@@ -133,7 +136,12 @@
     root.appendChild(el('div', { class: 'center' }, [S.whoLine('Signed in as', function () { signIn(); })]));
     // The hold on the card failed before the visit: said first, with the way to fix it.
     var declined = b.payment_status === 'hold_failed';
-    if (declined && live) root.appendChild(el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: C.CARD_DECLINED.title + '. ' }), C.CARD_DECLINED.body]));
+    // One line only. After a new card, a booking that said "declined" before may
+    // still mean the card it had, so then the words about the new card show.
+    var newCard = live && b.can_update_card && unsecured && !(declined && !unsecured.before)
+      ? S.newCardNote(el('button', { type: 'button', class: 'bk-link', text: C.CARD_DECLINED.button, on: { click: function () { updateCard(panel); } } })) : null;
+    var cardNote = newCard || (declined && live ? el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: C.CARD_DECLINED.title + '. ' }), C.CARD_DECLINED.body]) : null);
+    if (cardNote) root.appendChild(cardNote);
     var box = S.bookingBox(b);
     if (live) box.appendChild(S.calendarLink(b));
     root.appendChild(box);
@@ -167,6 +175,8 @@
     // this email, and what only the app does.
     var who = S.session();
     root.appendChild(S.appCard({ where: 'visit', email: (who && who.email) || '' }));
+    // The panel the card was typed in is far below it.
+    if (cardNote && unsecured && unsecured.fresh) { unsecured.fresh = false; S.reveal(cardNote, cardNote); }
   }
 
   // ---- Cancel by policy: the server's words, then the server's cancel ---
@@ -355,7 +365,10 @@
           if (out.status !== 'saved') throw { text: S.cardWords(out, first) };
           card.destroy();
           // A visit under 48 hours away: the hold on the new card now, with the bank's check if it asks.
-          return S.holdNow(ctx, booking.id).then(function () { load(); });
+          return S.holdOnNewCard(ctx, booking.id, out).then(function (refused) {
+            unsecured = refused ? { before: booking.payment_status === 'hold_failed', fresh: true } : null;
+            load();
+          });
         });
       }).catch(function (e) {
         save.disabled = false;

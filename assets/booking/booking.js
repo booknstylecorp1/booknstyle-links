@@ -890,7 +890,7 @@
   // step, and "processing" asked again (up to PROCESSING_POLLS). A deposit's
   // check runs on the seller's account. The answer is the server's, never a
   // guess from Stripe.js:
-  //   { status: 'confirmed' | 'saved' | 'processing' | 'declined' | 'closed', code }
+  //   { status: 'confirmed' | 'saved' | 'processing' | 'declined' | 'closed', code, hold }  (hold: with 'saved' only)
   //   { status: 'error', code, res, definite }  (definite: 'pay' itself was refused before any charge)
   //   { status: 'unknown' }                 (the page gave up asking; the server finishes it)
   // opts.resume: the server step after a check (default: the booking's 'resume').
@@ -901,7 +901,7 @@
     var res = first;
     var checks = 0;
     var polls = 0;
-    var lastCheckFailed = false;
+    var failedSecret = null; // the check that just failed or was closed
     function step() {
       var d = res && res.data;
       if (!res || !res.ok || !d) {
@@ -912,12 +912,13 @@
       if (bankCheck) {
         // Asked again right after the client stopped the check: not finished,
         // and not a plain no either (a deposit may be held), so the server's
-        // own release job has the last word.
-        if (lastCheckFailed) return Promise.resolve({ status: 'unknown', code: 'bank_check_cancelled' });
+        // own release job has the last word. Another secret is another check
+        // (the card saved, then the price held on it): that one is still run.
+        if (failedSecret && (!d.client_secret || d.client_secret === failedSecret)) return Promise.resolve({ status: 'unknown', code: 'bank_check_cancelled' });
         if (!d.client_secret || !ctx.stripe_publishable_key || checks >= BANK_CHECK_ROUNDS) return Promise.resolve({ status: 'unknown' });
         checks += 1;
         var after = function (r) {
-          lastCheckFailed = !!(r && r.error);
+          failedSecret = r && r.error ? d.client_secret : null;
           return resume(appointmentId).then(function (next) { res = next; return step(); });
         };
         // Stripe.js may not be on this page yet (/pay-return/).
@@ -926,13 +927,12 @@
           return s.handleNextAction({ clientSecret: d.client_secret });
         }).then(after, function () { return after({ error: {} }); });
       }
-      lastCheckFailed = false;
       if (d.status === 'processing') {
         if (polls >= PROCESSING_POLLS) return Promise.resolve({ status: 'processing' });
         polls += 1;
         return wait(1500).then(function () { return resume(appointmentId); }).then(function (next) { res = next; return step(); });
       }
-      return Promise.resolve({ status: d.status, code: d.code || null });
+      return Promise.resolve({ status: d.status, code: d.code || null, hold: d.hold || null });
     }
     return step();
   }
@@ -1030,6 +1030,13 @@
     return el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: 'Your booking is made. ' }), "We couldn't secure the service price on your card. Please update your card to keep your booking. ",
       el('a', { class: 'bk-link', href: '/visit/?b=' + encodeURIComponent(id), text: C.CARD_DECLINED.button })]);
   }
+  // The same for a new card just saved (`out`: finishPayment's answer): when the
+  // server placed the hold on it already, there is nothing to ask.
+  function holdOnNewCard(ctx, id, out) { return out && out.hold === 'placed' ? Promise.resolve(false) : holdNow(ctx, id); }
+  // Said when that hold was refused. `action`: the way to use another card.
+  function newCardNote(action) {
+    return el('div', { class: 'bk-notice bk-newcard', role: 'status' }, ["Your new card is saved, but the service price isn't secured on it yet. We'll try again soon and email you if it doesn't work. You can also use another card. ", action]);
+  }
   // The card, the bot check, the web payment function, the bank's checks.
   function payAndSettle(o) {
     var paying = false;
@@ -1046,7 +1053,12 @@
   // booking steps, so nothing can be booked or paid again until the server has
   // said how it ended. "Check again" asks; when the sign-in ended, the email
   // code first, then the same booking is asked about before anything else.
-  // o: { ctx, id, container, siteKey, r (what is known; none: ask now), onSettled(r) }
+  // A bank's check the client closed or failed has two more ways on: another
+  // card and another time. Both let this booking go first, through the server's
+  // own step, and go on only when it answers that the booking was let go, so
+  // there is never a second booking or charge beside this one.
+  // o: { ctx, id, container, siteKey, r (what is known; none: ask now), onSettled(r),
+  //      onLeave('card' | 'time') (the booking is let go: on to that step) }
   function unsettledCard(o) {
     var box = o.container;
     function ask() { return settleNow(o.ctx, o.id).then(got); }
@@ -1068,17 +1080,49 @@
       }
       box.appendChild(el('h2', { class: 'bk-h', text: 'Your payment' }));
       box.appendChild(el('p', { class: 'bk-lead bk-settle', role: 'alert', text: words(r.code === 'bank_check_cancelled' ? 'bank_check_cancelled' : 'checking') }));
-      var again = el('button', { type: 'button', class: 'bk-link bk-again', text: 'Check again' });
-      again.addEventListener('click', function () {
-        again.disabled = true;
-        again.textContent = 'Checking';
+      // One tap at a time: while one is answered, none of them can be tapped.
+      var buttons = [];
+      var said = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+      function button(cls, text, busyText, run) {
+        var b = el('button', { type: 'button', class: cls, text: text });
+        function idle() {
+          buttons.forEach(function (x) { x.disabled = false; });
+          b.textContent = text;
+          b.focus({ preventScroll: true });
+        }
+        b.addEventListener('click', function () {
+          if (b.disabled) return;
+          buttons.forEach(function (x) { x.disabled = true; });
+          b.textContent = busyText;
+          said.hidden = true;
+          run(idle);
+        });
+        buttons.push(b);
+        box.appendChild(b);
+      }
+      function leave(how) {
+        return function (idle) {
+          letGo(o.id, { kind: 'fail', code: r.code }).then(function (r2) {
+            if (r2.kind === 'fail' && r2.released) { o.onLeave(how); return; }
+            if (r2.kind !== 'checking') { got(r2); return; }
+            // Not known: this booking stays the one asked about.
+            idle();
+            said.textContent = words('try_again');
+            said.hidden = false;
+          });
+        };
+      }
+      if (r.code === 'bank_check_cancelled' && o.onLeave) {
+        button('btn btn--gold btn--block bk-othercard', 'Try another card', 'One moment', leave('card'));
+        button('btn btn--ghost btn--block bk-othertime', 'Pick another time', 'One moment', leave('time'));
+        box.appendChild(said);
+      }
+      button('bk-link bk-again', 'Check again', 'Checking', function (idle) {
         settleNow(o.ctx, o.id).then(function (r2) {
           if (r2.kind !== 'checking' || r2.code !== r.code) { got(r2); return; }
-          again.disabled = false;
-          again.textContent = 'Check again';
+          idle();
         });
       });
-      box.appendChild(again);
     }
     if (o.r) draw(o.r); else waiting();
   }
@@ -1088,7 +1132,7 @@
   // is offered only to a sign-in made by code in this visit: a sign-in this
   // browser kept from before (a shared phone, a salon tablet) confirms the
   // email again first.
-  // o: { ctx, me, plan, onReverified }
+  // o: { ctx, me, plan, onReverified, another (the client asked for another card: a new one is open) }
   // ---------------------------------------------------------------------
   function cardChooser(o) {
     var saved = (o.me && Array.isArray(o.me.saved_cards) ? o.me.saved_cards : []).filter(function (c) { return c && c.id && c.last4; });
@@ -1096,7 +1140,7 @@
     // and a code would end that browser's guest part, so they are offered as they are.
     var fresh = sessionIsFresh() || !!(o.me && o.me.guest === true);
     var cards = fresh ? saved : [];
-    var choice = cards.length ? cards[0].id : 'new';
+    var choice = cards.length && !o.another ? cards[0].id : 'new';
     var field = null;
     var mounted = false;
     var gone = false;
@@ -1476,7 +1520,7 @@
     el: el, clear: clear, money: money, words: words, codeOf: codeOf, API: API, reveal: reveal, appCard: appCard,
     signInCard: signInCard, newClientCard: newClientCard, cardField: cardField, finishPayment: finishPayment,
     session: function () { return session; }, setSession: setSession, refresh: refreshIfNeeded,
-    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying,
+    signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying,
     PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
     readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
     cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
@@ -1505,6 +1549,8 @@
       ui: null,             // the review card's Book button, its error line and the box
       card: null,           // the Stripe card field
       unsettled: false,     // a payment whose end nobody knows yet: nothing else can be booked here
+      toTimes: false,       // the client asked for another time: the times come into view once they are drawn
+      another: false,       // the client asked for another card: the card step opens on a new one
       block: null,          // { text, app }: why this client can't book now
       place: null,          // the pro's place this booking is at
       taxSetup: null,       // the pro's NYC sales tax (pro_sales_tax_setup), null for none
@@ -1898,12 +1944,18 @@
             g.appendChild(b);
           });
         });
+        // The list was drawn again under a moving page (Safari stops the move there): into view now.
+        if (B.toTimes) { B.toTimes = false; reveal(B.svc.li); toOpener(); }
         // Back after a reload: the same time, if it is still open.
         if (!B.slot && B.restore && B.restore.slot) {
           var again = slots.filter(function (t) { return t.start.toISOString() === B.restore.slot; })[0];
           var btnAgain = again ? btnOf[again.start.getTime()] : null;
           if (again) chooseTime(again, grid, btnAgain, true);
-          else B.restore = null;
+          else {
+            B.restore = null;
+            // "Try another card" after a reload, and the time went meanwhile.
+            if (B.another) { B.another = false; box.insertBefore(el('p', { class: 'bk-notice', role: 'alert', text: words('slot_taken') }), box.firstChild); reveal(B.svc.li); }
+          }
         }
       }, function () {
         clear(grid);
@@ -1970,6 +2022,8 @@
     function timeChosen(slot, quiet) {
       B.restore = null;
       B.slot = slot;
+      if (!quiet) B.another = false;
+      B.toTimes = false;
       remember();
       API.count('time_chosen');
       hideBanner();
@@ -2160,6 +2214,8 @@
     // notice: a code whose words go at the top (the amounts just changed, say).
     function showReview(quiet, notice) {
       var guest = !session;
+      var another = B.another;
+      B.another = false;
       detailsBox.hidden = true;
       clear(detailsBox);
       reviewBox.hidden = false;
@@ -2170,7 +2226,7 @@
         reviewBox.appendChild(whoLine('Booking as', notYou));
         reviewBox.appendChild(el('p', { class: 'bk-notice', role: 'status', text: B.block.text }));
         if (B.block.app) reviewBox.appendChild(appLine() || el('span'));
-        if (!quiet) reveal(reviewBox);
+        if (!quiet || another) reveal(reviewBox);
         return;
       }
       var f = chosenFacts();
@@ -2288,7 +2344,7 @@
 
       // The card already typed stays, never taken off the page (Stripe's form empties itself when it is),
       // while what it is for is the same. Everything else is drawn around it.
-      var chooser = { ctx: B.ctx, me: B.me, plan: m.mode === 'payment' ? { mode: 'payment', amount: m.today } : { mode: 'setup' }, onReverified: function () { toReview(); } };
+      var chooser = { ctx: B.ctx, me: B.me, plan: m.mode === 'payment' ? { mode: 'payment', amount: m.today } : { mode: 'setup' }, onReverified: function () { toReview(); }, another: another };
       var fresh = cardOffers(chooser);
       var keep = B.card && B.card.node.parentNode === reviewBox && B.card.plan === JSON.stringify(chooser.plan) && (B.card.offers === fresh || B.card.typed()) ? B.card : null;
       if (!keep) dropCard();
@@ -2378,7 +2434,8 @@
         if (!tick.checked) { keepInView(tick); return; }
         if (form) joinAndBook(); else book(f, m, taxCents);
       });
-      if (!quiet) reveal(reviewBox, h);
+      if (another) { var cardH = B.card.node.querySelector('.bk-h3'); reveal(cardH, cardH); }
+      else if (!quiet) reveal(reviewBox, h);
     }
     // The first thing to put right: on the screen, with the keyboard on it.
     function keepInView(node, only) {
@@ -2695,7 +2752,15 @@
         unpaid = null;
         if (r.kind === 'gone') { rememberPaying(null); backToReview(function () { show(r.code); }); return; }
         // The choices stay saved, so a reload comes straight back to this question.
-        unsettled(id, r, function (r2) { next(id, r2); });
+        unsettled(id, r, function (r2) { next(id, r2); }, function (how) {
+          rememberPaying(null);
+          // Everything typed is still here: the same card step, or the times.
+          if (how === 'card') { B.another = true; remember(); toReview(); return; }
+          clear(detailsBox);
+          B.toTimes = true;
+          changeTime();
+          toOpener();
+        });
       }
       // The review card is still there, unless the page was asking about the payment meanwhile.
       function backToReview(then) {
@@ -2830,7 +2895,8 @@
     }).then(function (ok) { if (ok !== true) removePanel(); return ok; }, function (e) { removePanel(); throw e; });
     function removePanel() { if (panel.parentNode) panel.parentNode.removeChild(panel); }
     // In place of every booking step until the server has said how it ended.
-    function unsettled(id, r, after) {
+    // left(how): the client let it go for another card or another time.
+    function unsettled(id, r, after, left) {
       B.unsettled = true;
       stopTimer();
       dropCard();
@@ -2841,9 +2907,14 @@
       unsettledCard({ ctx: B.ctx, id: id, container: detailsBox, siteKey: B.ctx.turnstile_site_key, r: r, onSettled: function (r2) {
         B.unsettled = false;
         after(r2);
+      }, onLeave: function (how) {
+        B.unsettled = false;
+        left(how);
       } });
       reveal(detailsBox);
     }
+    // The keyboard on the open service, over its times.
+    function toOpener() { if (B.svc && B.svc.opener) B.svc.opener.focus({ preventScroll: true }); }
     function pageKey(path) { return String(path || '').replace(/^\/(?:book\/|@|%40)/i, '').replace(/\/$/, '').toLowerCase(); }
     // Back after a reload in the middle of paying (or a bank's page that never
     // came back): the server says how that payment ended before anything else,
@@ -2866,6 +2937,18 @@
         clear(detailsBox).appendChild(el('p', { class: 'bk-notice', role: 'status', text: r.res ? wordsFor(r.res) : words(r.code) }));
         if (session && !B.me) loadMe();
         carryOn();
+      }, function (how) {
+        rememberPaying(null);
+        if (cta) cta.hidden = false;
+        if (session && !B.me) loadMe();
+        // Back to the same service: its times, or the same time with the card step open.
+        page.firstLi = null;
+        page.firstGold = false;
+        if (how === 'card') B.another = !!B.restore;
+        else { B.toTimes = true; if (B.restore) B.restore.slot = null; }
+        carryOn();
+        if (!B.svc) { B.another = B.toTimes = false; hideAfterTimes(); reveal(list); return; }
+        if (how === 'time') { reveal(B.svc.li); toOpener(); }
       });
       return true;
     }

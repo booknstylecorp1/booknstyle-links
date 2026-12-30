@@ -86,7 +86,9 @@
     var h = head('Your ', 'payment.');
     var box = el('div', { class: 'bk-box' });
     root.appendChild(box);
-    S.unsettledCard({ ctx: ctx, id: id, container: box, siteKey: ctx.turnstile_site_key, r: r, onSettled: function (r2) { settled(id, r2, nowTerms); } });
+    S.unsettledCard({ ctx: ctx, id: id, container: box, siteKey: ctx.turnstile_site_key, r: r, onSettled: function (r2) { settled(id, r2, nowTerms); },
+      // Let go: this offer again, as the server has it now.
+      onLeave: function () { S.rememberPaying(null); load(); } });
     S.reveal(root, h);
   }
   // Once confirmed, the time is a booking waiting for its payment. A plain no

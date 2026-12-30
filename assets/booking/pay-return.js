@@ -73,7 +73,14 @@
   function cardOutcome(out, first) {
     if (out.status === 'error' && out.code === 'signed_out') { signIn(); return; }
     finished();
-    if (out.status === 'saved') { view('Your booking', 'Card ', 'saved.', 'Your new card is saved for this booking. Nothing is charged now.', visitLink()); return; }
+    if (out.status === 'saved') {
+      view('Your booking', 'Card ', 'saved.', 'Your new card is saved for this booking. Nothing is charged now.', visitLink());
+      // A visit under 48 hours away: the hold on the new card now, as on /visit/.
+      S.holdOnNewCard(ctx(), id, out).then(function (refused) {
+        if (refused) root.replaceChild(S.newCardNote(el('a', { class: 'bk-link', href: visitLink().href, text: C.CARD_DECLINED.button })), root.children[1]);
+      });
+      return;
+    }
     if (out.status === 'declined') { view('Your booking', "Your card wasn't ", 'saved.', S.cardWords(out, first) + ' Your booking still has the card it had.', visitLink()); return; }
     view('Your booking', 'Check your ', 'card.', S.cardWords(out, first), visitLink());
   }
@@ -107,10 +114,24 @@
   }
   function unsettled(r) {
     if (r.kind === 'signin') view('Your payment', 'Sign in to ', 'continue.');
+    else if (r.code === 'bank_check_cancelled') view('Your payment', 'Not booked ', 'yet.');
     else view('Your payment', "We're still ", 'checking.');
     var box = el('div', { class: 'bk-box' });
     root.appendChild(box);
-    S.unsettledCard({ ctx: ctx(), id: id, container: box, siteKey: siteKey, r: r, onSettled: settled });
+    S.unsettledCard({ ctx: ctx(), id: id, container: box, siteKey: siteKey, r: r, onSettled: settled, onLeave: leave });
+  }
+
+  // Let go for another card or another time: back to the page it was booked on.
+  // That page puts back what this tab still has of it: the same time and what
+  // was typed, or with another time the service's times.
+  function leave(how) {
+    var link = backLink();
+    if (!link) { settled({ kind: 'gone', code: 'released' }); return; }
+    S.rememberPaying(null);
+    var key = S.CHECKOUT_KEY + ':' + note.path;
+    var kept = S.readJson('session', key);
+    if (kept && how === 'time') S.writeJson('session', key, Object.assign(kept, { slot: null }));
+    location.replace(link.href);
   }
 
   function ctx() { return { stripe_publishable_key: typeof note.pk === 'string' ? note.pk : null }; }
