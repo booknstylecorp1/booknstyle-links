@@ -729,11 +729,15 @@ const notFoundPage = (template) =>
 // and rel=canonical / og:url point them at the new address. Dark like the
 // pages on either side of it (ink ground, cream text, champagne link), so the
 // hop doesn't flash white.
+const MOVED_SCRIPT = "location.replace(document.documentElement.getAttribute('data-to') + location.search + location.hash);";
 function redirectPage(card, target = canonicalPath(card.handle)) {
   const { tags, name } = proTags(card);
-  const script = `location.replace(${JSON.stringify(target)} + location.search + location.hash);`;
+  // The same script on every one of these pages (the address is in data-to,
+  // made from a checked handle), so they all share one policy and Cloudflare
+  // needs no rule per old name (scripts/cloudflare-split.mjs, its 100 rules).
+  const script = MOVED_SCRIPT;
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-to="${esc(target)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

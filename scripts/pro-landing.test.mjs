@@ -77,3 +77,30 @@ test('/get/pro/: who the offer is for and the plan after it are on the first scr
   assert.match(first, /Your first 30&nbsp;days are free\.<\/span> <span>No card needed\./);
   assert.match(first, /For new independent pros in the US, one free month per pro\. Then a Pro plan to keep taking bookings\. Standard card processing applies\. <a href="https:\/\/legal\.booknstyle\.com\/terms\/">Terms&nbsp;apply\.<\/a>/);
 });
+
+test('/get/pro/: a host that sends the film whole: fetched once, played from memory; a second failure keeps the still', async () => {
+  for (const ok of [true, false]) {
+    const heard = {}, fetched = [], made = [];
+    const el = (id) => (els[id] ??= { id, className: 'x', style: {}, setAttribute() {}, addEventListener(n, f) { if (id === 'video') heard[n] = f; }, play() { return Promise.resolve(); }, pause() {} });
+    const els = {};
+    const win = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+    const api = { fetch: (u) => { fetched.push(u); return Promise.resolve({ ok, blob: async () => 'film' }); }, URL: { createObjectURL: (b) => { made.push(b); return 'blob:film'; } } };
+    Object.assign(win, api);
+    vm.runInNewContext(script(page), {
+      window: win, matchMedia: win.matchMedia, setTimeout: (f) => f(), ...api,
+      document: { getElementById: el, createElement: () => ({}), addEventListener() {}, documentElement: { className: '' }, readyState: 'complete' },
+      navigator: { userAgent: UA.tiktokIos, maxTouchPoints: 5 }, location: { search: '' }, encodeURIComponent, String,
+    });
+    assert.equal(els.video.src, '/get/pro/chair.mp4');
+    assert.deepEqual(fetched, [], 'nothing extra while the film plays');
+    heard.error();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(fetched, ['/get/pro/chair.mp4']);
+    assert.equal(els.video.src, ok ? 'blob:film' : '/get/pro/chair.mp4');
+    if (ok) heard.error();
+    assert.equal(fetched.length, 1);
+    assert.equal(els.film.className, 'film');
+    assert.equal(els.motion.hidden, true);
+  }
+  assert.match(page, /media-src 'self' blob:; connect-src 'self'/);
+});

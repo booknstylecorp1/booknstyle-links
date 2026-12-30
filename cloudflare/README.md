@@ -17,14 +17,17 @@ payments, and it cannot send security headers. Nothing here changes a page.
      built page's own `<meta>` policy (with its script hashes,
      `scripts/csp-hashes.mjs`) and appends a rule that sends exactly that
      policy plus `frame-ancestors 'none'`, `base-uri` and `object-src`
-     limits. `/book/*` carries 404.html's policy (an unknown `/book/`
-     address, a pro who joined minutes ago, is served 404.html); each
-     `/book/` page with a different policy (the reset page, an old handle's
-     forward) gets its own rule after it. Each rule starts with
+     limits. `/book/*` and the @name addresses
+     (`/@*`, and `/%40*`, the same address written another way) carry
+     404.html's policy (an unknown name, a pro who joined minutes ago, is
+     served 404.html) plus the one script hash that every page at an old name
+     shares (`redirectPage` in `scripts/generate.mjs`, marked `data-to`), so
+     hundreds of name changes need no rule each. Any other page there with a
+     different policy (the reset page) gets its own rule after it. Each rule starts with
      `! Content-Security-Policy`, so a page never gets two policies joined.
      Before anything uploads, the split replays Cloudflare's rule order for
-     every page and fails on any page whose header would not be its own
-     policy. If the `/book/` rules would pass Cloudflare's 100-rule limit,
+     every page and fails on any page whose header would block something that
+     page's own policy allows. If the `/book/` and @name rules would pass Cloudflare's 100-rule limit,
      those pages keep only the limits header (their `<meta>` policy still
      applies, as on GitHub Pages) and the run says so. Pages also keep the
      `<meta>` tag, so GitHub Pages and Cloudflare serve the same bytes.
@@ -83,11 +86,31 @@ account only) and `CLOUDFLARE_ACCOUNT_ID`. Never put a value in a file here.
   every answer must say noindex; on the real address none may.
 - Local run of the same upload: `npx wrangler pages dev _cf/app`.
 
+- `scripts/check-host.sh https://booknstyle-links.pages.dev`: downloads the
+  newest build and runs that check for you (needs `gh`, reads only).
+
+## Free plan limits (Cloudflare's own pages, read Dec 30 2026)
+
+500 builds a month, 20,000 files a site, 25 MiB a file, 100 `_headers` rules
+of 2,000 characters a line, 2,000 fixed and 100 pattern forwards, 100 custom
+domains a project. The limits page describes builds as what Cloudflare makes
+from a Git push; it does not say whether direct uploads count. Either way the
+job stays under 500: GitHub starts the 15 minute schedule only about 1 to 8
+times a day (Dec 6 to 30 2026), and a run whose files did not change uploads
+nothing. The live upload is never deleted for age.
+
 ## Known differences from GitHub Pages
 
 - `/book/<handle>.html`, `/404.html` and `/index.html` forward (308) to the
   address without `.html`. Every link uses that address already.
 - A folder without its slash (`/join`, `/get`) forwards with 308, not 301.
+- Films come whole (200), not in pieces (206), even when an iPhone asks for a
+  piece, and Safari won't play that from a plain address. `get/pro/` notices
+  and plays the film from memory. Any new page with a film stored on this site
+  must do the same, or the film shows only its still on iPhones. (Films kept
+  in Supabase are not affected.)
+- `/@<handle>/` with a slash forwards to the page; GitHub Pages serves
+  404.html there, which then finds the pro.
 - Pages are served with `Cache-Control: public, max-age=0, must-revalidate`
   (GitHub: 10 minutes), so a change shows at once.
 

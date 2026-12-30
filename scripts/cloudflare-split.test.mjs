@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   APP_LINK_FILES, BILLING_DIRS, CONFIG_DIR, LIMITS_POLICY, checkHeaderPolicy, headerPolicy, headerRules, headersAt, listFiles,
-  metaPolicy, pageHeaderRules, parseHeaders, redirectRules, split, PAGES_DEV_HOSTS, ruleRegex,
+  metaPolicy, covers, pageHeaderRules, parseHeaders, redirectRules, split, PAGES_DEV_HOSTS, ruleRegex,
 } from './cloudflare-split.mjs';
 import { addSignout, addSignoutToSite, SIGNOUT_MARK } from './billing-signout.mjs';
 
@@ -242,6 +242,29 @@ test('the real site source splits cleanly both ways', async () => {
   // Every file is still published somewhere, and the billing pages are real.
   assert.deepEqual([...new Set([...sepApp, ...sepBill])].sort(), inside);
   for (const f of ['pro/index.html', 'pro/app.js', 'shop-plan/index.html', 'shop-plan/app.js', 'owner/index.html']) assert.ok(sepBill.includes(f), f);
+  // Every page folder of the source goes where it belongs: the owner's video
+  // review with the billing pages, everything clients and pros open from a
+  // link, an ad or an email on app.booknstyle.com.
+  assert.ok(sepBill.includes('owner/videos/index.html') && !sepApp.includes('owner/videos/index.html'));
+  for (const f of ['get/index.html', 'get/pro/index.html', 'get/pro/chair.mp4', 'join/index.html', 'sign/index.html', 'sign/sign.js', 'restore/index.html',
+    'payouts/done/index.html', 'payouts/again/index.html', 'book/app.html', 'assets/signature.js']) assert.ok(sepApp.includes(f), f);
+  // What each page loads from its own address is really there, on both.
+  for (const [root, list] of [[path.join(o2, 'app'), sepApp], [path.join(o2, 'billing'), sepBill]]) {
+    for (const rel of list.filter((f) => f.endsWith('.html'))) {
+      const html = (await fs.readFile(path.join(root, rel), 'utf8')).replace(/<!--[\s\S]*?-->/g, '');
+      for (const m of html.matchAll(/<(?:script|link|img|source|video)\b[^>]*?\s(?:src|href|poster)="(\/[^"/][^"?#]*)/g)) {
+        if (/rel="canonical"/.test(m[0])) continue;
+        assert.ok(list.includes(m[1].slice(1)), `${rel} loads ${m[1]}, which is not on its address`);
+      }
+    }
+  }
+  // A sign-in link comes back to the address the page is on.
+  for (const d of ['pro', 'shop-plan']) {
+    const line = /var PAGE_URL = (.*);/.exec(await fs.readFile(path.join(site, d, 'app.js'), 'utf8'))[1];
+    const url = (hostname) => new Function('location', `return ${line}`)({ hostname });
+    assert.equal(url('billing.booknstyle.com'), `https://billing.booknstyle.com/${d}/`);
+    for (const h of ['app.booknstyle.com', 'booknstyle-billing.pages.dev', 'billing.booknstyle.com.evil.test']) assert.equal(url(h), `https://app.booknstyle.com/${d}/`);
+  }
 });
 
 // ---- Each page's own policy as a header ----
@@ -347,6 +370,67 @@ test('too many /book/ exceptions: those pages keep only the limits, never a wron
     assert.equal(headersAt(rules, p).get('content-security-policy'), LIMITS_POLICY, p);
   }
   assert.equal(headersAt(rules, '/').get('content-security-policy'), headerPolicy(TEMPLATE));
+});
+
+// ---- @name links and pages at old names (Dec 30 2026) ----
+
+const MOVED = OLD_HANDLE('MOVED');
+// The booking page's real policy allows its own <style>.
+const BOOK = TEMPLATE.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
+const bookPages = Object.fromEntries(['index.html', '404.html', 'book/nia-carter.html', 'book/shop-one/index.html', 'book/shop-one/pro-two.html'].map((f) => [f, withPolicy(BOOK, f)]));
+const movedPage = (to) => withPolicy(MOVED, 'moved').replace('<html>', `<html data-to="/@${to}">`);
+
+test('@name pages get their own policy at /@name and /%40name; an unknown name gets that of 404.html', async () => {
+  const source = await policySite({
+    ...bookPages,
+    '@nia-carter.html': withPolicy(BOOK, 'nia'),
+    'book/was-nia.html': movedPage('nia-carter'),
+    '@was-nia.html': movedPage('nia-carter'),
+    '@odd.html': withPolicy(OLD_HANDLE('ODD'), 'odd'),
+  });
+  for (const billing of ['inside', 'separate']) {
+    const site = await built(source, billing);
+    const out = await tmpOut();
+    const r = await split(site, out, { billing });
+    assert.deepEqual(r.appCsp.notes, []);
+    const rules = parseHeaders(await fs.readFile(path.join(out, 'app', '_headers'), 'utf8'));
+    const csp = (p) => headersAt(rules, p).get('content-security-policy');
+    const own = async (rel) => headerPolicy(metaPolicy(await fs.readFile(path.join(site, rel), 'utf8')));
+    for (const [p, rel] of [['/@nia-carter', '@nia-carter.html'], ['/%40nia-carter', '@nia-carter.html'], ['/@was-nia', '@was-nia.html'],
+      ['/%40was-nia', '@was-nia.html'], ['/book/was-nia', 'book/was-nia.html'], ['/@just-joined', '404.html'], ['/%40just-joined', '404.html'], ['/book/just-joined', '404.html']]) {
+      assert.ok(covers(csp(p), await own(rel)), `${billing} ${p}: ${csp(p)}`);
+      assert.match(csp(p), /frame-ancestors 'none'/);
+      assert.match(csp(p), /form-action 'none'/);
+    }
+    // One extra script hash only, and never the odd page's.
+    assert.ok(csp('/@nia-carter').includes("'sha256-MOVED='"));
+    assert.ok(!csp('/@nia-carter').includes('ODD'));
+    for (const p of ['/@odd', '/%40odd']) assert.equal(csp(p), await own('@odd.html'));
+    assert.ok(!rules.some((x) => x.path.includes('was-nia')), 'an old name needs no rule of its own');
+  }
+});
+
+test('hundreds of old names still fit, with every page on its full policy', async () => {
+  const many = {};
+  for (let i = 0; i < 300; i++) { many[`book/old-${i}.html`] = movedPage(`new-${i}`); many[`@old-${i}.html`] = movedPage(`new-${i}`); }
+  const out = await tmpOut();
+  const r = await split(await policySite({ ...bookPages, ...many }), out);
+  assert.deepEqual(r.appCsp.notes, []);
+  const rules = parseHeaders(await fs.readFile(path.join(out, 'app', '_headers'), 'utf8'));
+  assert.ok(rules.length < 40, String(rules.length));
+  assert.ok(covers(headersAt(rules, '/@old-7').get('content-security-policy'), headerPolicy(MOVED)));
+});
+
+test('covers: only a header that blocks nothing the page allows', () => {
+  const own = headerPolicy(TEMPLATE);
+  assert.ok(covers(own, own));
+  assert.ok(covers(own.replace("'sha256-AAA='", "'sha256-AAA=' 'sha256-NEW='"), own));
+  assert.ok(!covers(own.replace("'sha256-AAA='", "'sha256-NEW='"), own), 'a stale hash');
+  assert.ok(!covers(own.replace(/connect-src [^;]*; /, ''), own), 'a call the page makes');
+  assert.ok(!covers(own.replace(/style-src [^;]*; /, ''), own));
+  assert.ok(!covers(own, headerPolicy(TEMPLATE.replace("; form-action 'none'", ''))), 'a form the page may send');
+  assert.ok(!covers(own.replace("; frame-ancestors 'none'", ''), own));
+  assert.ok(!covers(`${own}, ${own}`, own.replace("frame-ancestors 'none'", "frame-ancestors 'none'; worker-src blob:")));
 });
 
 test("refuses a page whose script rules aren't strict", async () => {

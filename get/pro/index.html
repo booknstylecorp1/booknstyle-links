@@ -15,7 +15,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="BookNStyle. Your clients. Your link. For beauty pros.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KvSFWggGo1CGrXkkTSmidrqzLnB2wg9J0PdPoIet17k='; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8MU1ByO7v6s66QTO+P9UPjyi7IWWJHtWrmuJUXSYr8A='; style-src 'unsafe-inline'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#0A0B11">
 <meta name="color-scheme" content="dark">
@@ -330,12 +330,24 @@
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(show);
     else setTimeout(show, 80);
   });
-  video.addEventListener('error', function () { film.className = 'film'; motion.hidden = true; });
+  // Safari plays a film only from a server that sends it in pieces. If this
+  // one can't, fetch the whole film once and play that; if that fails too,
+  // the still stays.
+  var FILM = '/get/pro/chair.mp4', whole = false;
+  function noFilm() { film.className = 'film'; motion.hidden = true; }
+  video.addEventListener('error', function () {
+    if (whole || !window.fetch || !window.URL || !URL.createObjectURL) { noFilm(); return; }
+    whole = true;
+    fetch(FILM).then(function (r) {
+      if (!r.ok) throw new Error('no film');
+      return r.blob();
+    }).then(function (b) { video.src = URL.createObjectURL(b); play(); }).catch(noFilm);
+  });
   motion.onclick = function () { paused = !paused; label(); if (paused) video.pause(); else play(); };
   doc.addEventListener('visibilitychange', function () { if (doc.hidden) video.pause(); else if (video.src) play(); });
   function start() {
     video.muted = true;
-    video.src = '/get/pro/chair.mp4';
+    video.src = FILM;
     if (window.IntersectionObserver) {
       new IntersectionObserver(function (list) {
         seen = list[list.length - 1].isIntersecting;

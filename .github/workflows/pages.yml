@@ -56,6 +56,8 @@ jobs:
       - run: node --test scripts/shop-pro-links.test.mjs
       # The reset email's browser page (book/app.html): the token is used only on save.
       - run: node --test scripts/reset-page.test.mjs
+      # Where ads for pros land (/get/, /get/pro/), and the @name links.
+      - run: node --test scripts/pro-landing.test.mjs scripts/short-links.test.mjs
       # The Cloudflare Pages upload (cloudflare/README.md): the split, its
       # headers and forwards, and the host-move check.
       - run: node --test scripts/cloudflare-split.test.mjs scripts/host-compare.test.mjs scripts/billing-signout.test.mjs scripts/cloudflare-live.test.mjs

@@ -48,16 +48,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_LINK_FILES, BILLING_DIRS, GITHUB_ONLY, LIMITS_POLICY, headerPolicy, listFiles, metaPolicy, urlPathFor } from './cloudflare-split.mjs';
+import { APP_LINK_FILES, BILLING_DIRS, GITHUB_ONLY, LIMITS_POLICY, covers, headerPolicy, listFiles, metaPolicy, scriptRuleProblem, urlPathFor, urlPathsFor } from './cloudflare-split.mjs';
 
 export { urlPathFor };
 
-export const PROBES_404 = ['/book/zz-host-check-no-such-pro', '/zz-host-check-no-such-page', '/book/zz-host-check/zz-no-such-pro'];
+export const PROBES_404 = ['/book/zz-host-check-no-such-pro', '/zz-host-check-no-such-page', '/book/zz-host-check/zz-no-such-pro', '/@zz-host-check-no-such-pro', '/%40zz-host-check-no-such-pro'];
 export const PROBES_REDIRECT = ['/join', '/get'];
 export const BILLING_PROBES = [
   '/pro', '/pro/', '/pro/?checkout=success&from=app', '/pro/?link=problem', '/pro/?portal=done',
   '/shop-plan', '/shop-plan/', '/shop-plan/?checkout=success',
-  '/owner', '/owner/', '/owner/?t=host-check',
+  '/owner', '/owner/', '/owner/?t=host-check', '/owner/videos/', '/owner/videos/?t=host-check',
 ];
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -88,22 +88,25 @@ export function robotsProblem(headers, base) {
 // A page's policy header on the new host: exactly one policy, either the
 // page's own <meta> policy with frame-ancestors 'none' (scripts/cloudflare-
 // split.mjs sends it as a header) or, where it is not mirrored, only the
-// limits. Anything else (two policies joined, a stale hash list) would block
+// limits. (The /book/ and @name rules also list the one script of the pages
+// at old names: a policy that covers the page's own passes, because the
+// browser applies the page's own as well.) Anything else (two policies joined, a stale hash list) would block
 // the page's scripts or loosen nothing on purpose, so it fails.
 export function policyProblem(headers, body) {
   const got = headers.get('content-security-policy') || '';
   const own = headerPolicy(metaPolicy(body.toString('utf8')));
   if (got === LIMITS_POLICY) return { problem: '', mirrored: false };
   if (own && got === own) return { problem: '', mirrored: true };
+  if (own && covers(got, own) && !scriptRuleProblem(got)) return { problem: '', mirrored: true };
   return { problem: `the policy header "${got.slice(0, 120)}${got.length > 120 ? '...' : ''}" is neither the page's own policy nor the limits`, mirrored: false };
 }
 
 // One GET, never following a redirect. No answer at all (a host that is down,
 // a certificate not ready) comes back as status 0, so it is reported, not thrown.
-async function get(fetchImpl, base, p) {
+async function get(fetchImpl, base, p, extra = {}) {
   let res;
   try {
-    res = await fetchImpl(new URL(p, base).href, { redirect: 'manual', headers: { 'accept-encoding': 'identity', 'user-agent': 'booknstyle-host-check' } });
+    res = await fetchImpl(new URL(p, base).href, { redirect: 'manual', headers: { 'accept-encoding': 'identity', 'user-agent': 'booknstyle-host-check', ...extra } });
   } catch (e) {
     const body = Buffer.alloc(0);
     return { status: 0, headers: new Headers(), body, hash: sha(body), type: '', location: `no answer (${e.cause?.code || e.message})` };
@@ -181,10 +184,26 @@ export async function compare({ site, oldBase, newBase, billing = 'inside', bill
     if (b.type && a.type && a.type !== b.type) fail(`${p}: content type ${a.type} on the old host, ${b.type} on the new`);
     checkNew(b, p);
     if (b.status === 200 && rel.endsWith('.html')) checkPolicy(b, p);
+    // /%40<handle> is /@<handle> written another way (some apps do that).
+    for (const x of urlPathsFor(rel).slice(1)) {
+      const [ax, bx] = [await get(fetchImpl, oldBase, x), await get(fetchImpl, newBase, x)];
+      if (bx.status !== 200 || !bx.body.equals(want)) fail(`${x}: new host answered ${bx.status}, must be the page at ${p}`);
+      if (ax.status !== bx.status) fail(`${x}: old host ${ax.status}, new host ${bx.status}`);
+      checkNew(bx, x);
+      if (bx.status === 200) checkPolicy(bx, x);
+    }
+    // iPhones ask for a film in pieces (Range). GitHub Pages answers with a
+    // piece (206); Cloudflare Pages has answered with the whole file (200),
+    // which Safari won't play from a plain address. A page with a film must
+    // then fetch it whole itself (get/pro/index.html does).
+    if (/\.(mp4|m4v|mov)$/i.test(rel)) {
+      const part = await get(fetchImpl, newBase, p, { range: 'bytes=0-1' });
+      if (part.status !== 206) note(`${p}: the new host sends films whole (${part.status}), so an iPhone plays it only through the page's own fallback: look at it on a real iPhone`);
+    }
     if (rel.endsWith('.html') && !rel.endsWith('index.html')) {
       const ph = '/' + rel;
       const [ah, bh] = [await get(fetchImpl, oldBase, ph), await get(fetchImpl, newBase, ph)];
-      if (ah.status === 200 && [301, 308].includes(bh.status) && locationPath(bh.location, newBase).pathQuery === p) {
+      if (ah.status === 200 && [301, 308].includes(bh.status) && urlPathsFor(rel).includes(locationPath(bh.location, newBase).pathQuery)) {
         note(`${ph}: GitHub 200, Cloudflare ${bh.status} to ${p} (known; links use ${p})`);
       } else if (!(ah.status === bh.status && ah.hash === bh.hash)) {
         fail(`${ph}: old host ${ah.status}, new host ${bh.status}${bh.location ? ' to ' + bh.location : ''}`);

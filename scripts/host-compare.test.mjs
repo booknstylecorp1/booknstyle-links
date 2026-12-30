@@ -24,6 +24,9 @@ const FILES = {
   'pro/index.html': '<!doctype html>pro plan',
   'pro/app.js': 'var x;',
   'owner/index.html': '<!doctype html>owner',
+  'owner/videos/index.html': '<!doctype html>videos',
+  '@nia-carter.html': '<!doctype html>nia',
+  'get/pro/film.mp4': 'film',
 };
 
 async function site() {
@@ -45,7 +48,7 @@ const typeOf = (p) => p.includes('apple-app-site') ? 'application/octet-stream' 
 
 // A host that behaves like GitHub Pages (kind 'github') or Cloudflare Pages
 // (kind 'cloudflare', optionally with the billing pages moved).
-function host(kind, files, { separate = false, tweak = () => null } = {}) {
+function host(kind, files, { separate = false, tweak = () => null, noCode = false } = {}) {
   const serve = (p) => {
     const t = tweak(p);
     if (t) return t;
@@ -58,6 +61,7 @@ function host(kind, files, { separate = false, tweak = () => null } = {}) {
       const rest = pathName.slice(d.length + 2);
       return { status: 302, headers: { location: `https://billing.booknstyle.com/${d}/${rest}${u.search}`, ...sec } };
     }
+    if (cf && /^\/%40/.test(u.pathname) && noCode) pathName = '/none';
     const candidates = [];
     if (pathName.endsWith('/')) candidates.push(pathName.slice(1) + 'index.html');
     else {
@@ -121,6 +125,10 @@ test('the same site on both hosts passes, billing inside', async () => {
   assert.deepEqual(r.failures, []);
   assert.ok(r.checked >= 12);
   assert.ok(r.notes.some((n) => n.includes('/book/nia-carter.html')), 'the .html forward is a known note');
+  assert.ok(r.notes.some((n) => n.startsWith('/get/pro/film.mp4: the new host sends films whole')), 'a film sent whole is named');
+  // The @ written as %40 must answer with the same page.
+  const r2 = await compare({ site: dir, oldBase: OLD, newBase: NEW, fetchImpl: fetchFor({ [OLD]: host('github', FILES), [NEW]: host('cloudflare', FILES, { noCode: true }) }) });
+  assert.ok(r2.failures.some((f) => f.startsWith('/%40nia-carter:')));
 });
 
 test('billing inside, with the billing address set up beside it', async () => {

@@ -18,7 +18,11 @@
   var SUPABASE_URL = 'https://ebrxekhmlxlccuvcwiwb.supabase.co';
   // Supabase's PUBLIC publishable key, the same one inside the app and /pro/.
   var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Vc4MPxSdXx1FmL3562bLUQ_A_KwQeVe';
-  var PAGE_URL = 'https://app.booknstyle.com/shop-plan/';
+  // This page's own address, where a sign-in link brings the pro back:
+  // app.booknstyle.com today, billing.booknstyle.com once the billing pages
+  // move there (cloudflare/README.md). Only those two, so a copy of the page
+  // anywhere else still links home.
+  var PAGE_URL = (location.hostname === 'billing.booknstyle.com' ? 'https://billing.booknstyle.com' : 'https://app.booknstyle.com') + '/shop-plan/';
   var FUNCTION = 'shop-plan-billing';
   var STRIPE_URL = /^https:\/\/(checkout|billing)\.stripe\.com\//;
 

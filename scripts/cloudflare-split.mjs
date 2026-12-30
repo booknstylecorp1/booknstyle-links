@@ -54,7 +54,7 @@ export const APP_LINK_FILES = ['.well-known/apple-app-site-association', '.well-
 export const CONTROL_PATH = /(^|\/)(_worker\.js|_routes\.json|_headers|_redirects)(\/|$)/;
 
 // Cloudflare Pages limits (developers.cloudflare.com/pages/platform/limits/,
-// checked Dec 4 2026): free plan 20,000 files, 25 MiB a file; _headers 100
+// checked Dec 30 2026): free plan 20,000 files, 25 MiB a file; _headers 100
 // rules and 2,000 characters a line; _redirects 2,000 static rules.
 export const LIMITS = { files: 20000, fileBytes: 25 * 1024 * 1024, headerRules: 100, lineChars: 2000, redirects: 2000 };
 
@@ -185,18 +185,67 @@ export function urlPathFor(rel) {
 
 // A path we can write as an exact rule (no splat, no placeholder, nothing a
 // rule line would read differently).
-const PLAIN_PATH = /^\/[A-Za-z0-9._~/-]*$/;
+const PLAIN_PATH = /^\/[A-Za-z0-9._~@%/-]*$/;
+
+// The addresses of a built page. An @name page (@<handle>.html, scripts/
+// short-links.mjs) answers at /@<handle> and at /%40<handle>, the same
+// address with the @ written as a code; Cloudflare matches header rules on
+// the address as it was sent, so both need their rules.
+export const isNamePage = (rel) => /^@[^/]+\.html$/.test(rel);
+export function urlPathsFor(rel) {
+  const at = urlPathFor(rel);
+  return isNamePage(rel) ? [at, at.replace('/@', '/%40')] : [at];
+}
+// Pages made for pros and shops: /book/ and the @name addresses.
+const isProPage = (rel) => rel.startsWith('book/') || isNamePage(rel);
+export const PRO_PATHS = ['/book/*', '/@*', '/%40*'];
+
+// True when sending `header` with a page whose own policy is `own` blocks
+// nothing the page's policy allows. The browser applies both, so the page
+// ends up with exactly its own policy plus the limits. Compares the written
+// sources one by one: anything it can't match counts as not covered.
+const LIMIT_NAMES = ['base-uri', 'object-src', 'frame-ancestors'];
+const NO_DEFAULT = ['form-action', 'base-uri', 'frame-ancestors', 'upgrade-insecure-requests'];
+export function covers(header, own) {
+  if (!header || !own) return false;
+  const read = (policy) => new Map(directives(policy).map((d) => [nameOf(d), d.split(/\s+/).slice(1).filter((v) => v !== "'none'")]));
+  const h = read(header);
+  const o = read(own);
+  if (!h.has('default-src') || !o.has('default-src')) return header === own;
+  if (!h.has('frame-ancestors')) return false;
+  for (const name of new Set([...h.keys(), ...o.keys()])) {
+    const want = o.get(name) ?? (NO_DEFAULT.includes(name) ? null : o.get('default-src'));
+    const got = h.get(name) ?? (NO_DEFAULT.includes(name) ? null : h.get('default-src'));
+    if (got === null) continue; // the header says nothing: nothing blocked
+    if (want === null) {
+      if (LIMIT_NAMES.includes(name)) continue; // the limits we add on purpose
+      return false;
+    }
+    if (want.some((v) => !got.includes(v))) return false;
+  }
+  return true;
+}
+
+// `policy` with the script sources of `other` added to its own.
+function withScriptsOf(policy, other) {
+  const src = (p) => (directives(p).find((d) => nameOf(d) === 'script-src') || 'script-src').split(/\s+/).slice(1).filter((v) => v !== "'none'");
+  const all = [...new Set([...src(policy), ...src(other)])];
+  return directives(policy).map((d) => (nameOf(d) === 'script-src' ? ['script-src', ...all].join(' ') : d)).join('; ');
+}
 
 // The rules to add for the pages in `dir`, given how many rules the fixed
-// file already has. /book/* carries the policy of 404.html, which is what an
-// unknown /book/ address (a pro who joined minutes ago) is served; each
-// /book/ page whose policy differs (the reset page, an old handle's forward)
-// gets its own exact rule after it. Every other page gets an exact rule.
-// If the /book/ rules would not fit Cloudflare's limits, the /book/ pages
-// keep only the limits (their <meta> policy still applies, as today), and
-// the result says so.
+// file already has. /book/* and the @name addresses carry the policy of
+// 404.html, which is what an unknown one (a pro who joined minutes ago) is
+// served. An old name's page (generate.mjs redirectPage, marked data-to) is
+// one line of script, the same on every such page: that script's hash is
+// added to those rules, so however many pros change their name, no rule is
+// needed for each (each page's own <meta> still allows only its own script).
+// Any other page there whose policy differs (the reset page) gets its own
+// exact rule after them. Every other page gets an exact rule. If these rules
+// would not fit Cloudflare's limits, the /book/ and @name pages keep only the
+// limits (their <meta> policy still applies, as today), and the result says so.
 export function pageHeaderRules(pages, fixedRules) {
-  // pages: [{ rel, meta }]
+  // pages: [{ rel, meta, moved }]
   const rules = [];
   const mirrored = new Set();
   const notes = [];
@@ -205,7 +254,7 @@ export function pageHeaderRules(pages, fixedRules) {
     const h = pol.get(p.rel);
     if (h && scriptRuleProblem(h)) throw new Error(`${p.rel}: ${scriptRuleProblem(h)}`);
   }
-  const top = pages.filter((p) => p.rel !== '404.html' && !p.rel.startsWith('book/'));
+  const top = pages.filter((p) => p.rel !== '404.html' && !isProPage(p.rel));
   for (const p of top) {
     const h = pol.get(p.rel);
     const at = urlPathFor(p.rel);
@@ -213,31 +262,38 @@ export function pageHeaderRules(pages, fixedRules) {
     rules.push([at, h]);
     mirrored.add(p.rel);
   }
-  const book = pages.filter((p) => p.rel.startsWith('book/'));
+  const book = pages.filter((p) => isProPage(p.rel));
   const nf = pages.find((p) => p.rel === '404.html');
-  const bookDefault = nf ? pol.get('404.html') : null;
+  let bookDefault = nf ? pol.get('404.html') : null;
+  let unknown = LIMITS_POLICY;
   if (book.length && bookDefault) {
-    const group = [['/book/*', bookDefault]];
+    const moved = [...new Set(book.filter((p) => p.moved).map((p) => pol.get(p.rel)))];
+    if (moved.length === 1 && moved[0]) {
+      const wider = withScriptsOf(bookDefault, moved[0]);
+      if (covers(wider, moved[0]) && covers(wider, bookDefault) && !scriptRuleProblem(wider)) bookDefault = wider;
+    }
+    const group = PRO_PATHS.map((at) => [at, bookDefault]);
     const groupMirrored = [];
     let fits = true;
     for (const p of book) {
       const h = pol.get(p.rel) || LIMITS_POLICY;
-      const at = urlPathFor(p.rel);
-      if (h === bookDefault) {
+      if (h === bookDefault || ((p.moved || h === pol.get('404.html')) && covers(bookDefault, h))) {
         groupMirrored.push(p.rel);
         continue;
       }
-      if (!PLAIN_PATH.test(at)) { fits = false; break; }
-      group.push([at, h]);
+      const at = urlPathsFor(p.rel);
+      if (!at.every((x) => PLAIN_PATH.test(x))) { fits = false; break; }
+      for (const x of at) group.push([x, h]);
       if (h !== LIMITS_POLICY) groupMirrored.push(p.rel);
     }
     const total = fixedRules + rules.length + group.length;
     const longest = Math.max(...group.map(([, h]) => `  Content-Security-Policy: ${h}`.length));
     if (fits && total <= LIMITS.headerRules && longest <= LIMITS.lineChars) {
       rules.push(...group);
+      unknown = bookDefault;
       for (const r of groupMirrored) mirrored.add(r);
     } else {
-      notes.push(`the /book/ pages keep only the limits header (their own policies would need ${group.length} rules)`);
+      notes.push(`the /book/ and @name pages keep only the limits header (their own policies would need ${group.length} rules)`);
     }
   }
   // Exact rules for pages outside /book/ never exceed the limits in practice
@@ -245,7 +301,7 @@ export function pageHeaderRules(pages, fixedRules) {
   const tooLong = rules.find(([, h]) => `  Content-Security-Policy: ${h}`.length > LIMITS.lineChars);
   if (tooLong) throw new Error(`${tooLong[0]}: its policy is longer than ${LIMITS.lineChars} characters`);
   if (fixedRules + rules.length > LIMITS.headerRules) throw new Error(`more than ${LIMITS.headerRules} header rules`);
-  return { rules, mirrored, notes };
+  return { rules, mirrored, notes, unknown };
 }
 
 export function renderPageRules(rules) {
@@ -331,24 +387,28 @@ async function writeHeaders(dir, fixedText, name, opts = {}) {
   const files = await listFiles(dir);
   const pages = [];
   for (const rel of files.filter((f) => f.endsWith('.html'))) {
-    pages.push({ rel, meta: metaPolicy(await fs.readFile(path.join(dir, rel), 'utf8')) });
+    const html = await fs.readFile(path.join(dir, rel), 'utf8');
+    pages.push({ rel, meta: metaPolicy(html), moved: /<html\b[^>]*\sdata-to="/i.test(html) });
   }
-  const { rules, mirrored, notes } = pageHeaderRules(pages, fixed.length);
+  const { rules, mirrored, notes, unknown } = pageHeaderRules(pages, fixed.length);
   const text = fixedText.replace(/\n*$/, '\n') + renderPageRules(rules);
   const all = parseHeaders(text);
   const at = (p) => headersAt(all, p).get('content-security-policy') || '';
   for (const p of pages) {
     if (p.rel === '404.html') continue;
     const want = mirrored.has(p.rel) ? headerPolicy(p.meta) : LIMITS_POLICY;
-    const got = at(urlPathFor(p.rel));
-    if (got !== want) throw new Error(`${name}: ${urlPathFor(p.rel)} would get the policy "${got}", not "${want}"`);
+    for (const x of urlPathsFor(p.rel)) {
+      const got = at(x);
+      if (got !== want && !(mirrored.has(p.rel) && got === unknown && covers(got, want))) throw new Error(`${name}: ${x} would get the policy "${got}", not "${want}"`);
+    }
   }
   // An unknown address gets 404.html: under /book/ with its own policy.
   const nf = pages.find((p) => p.rel === '404.html');
   if (nf) {
-    for (const probe of ['/zz-no-such-page', '/book/zz-no-such-pro', '/book/zz-shop/zz-no-such-pro']) {
+    for (const probe of ['/zz-no-such-page', '/book/zz-no-such-pro', '/book/zz-shop/zz-no-such-pro', '/@zz-no-such-pro', '/%40zz-no-such-pro']) {
       const got = at(probe);
-      const want = probe.startsWith('/book/') && rules.some(([r]) => r === '/book/*') ? headerPolicy(nf.meta) : LIMITS_POLICY;
+      const want = probe === '/zz-no-such-page' ? LIMITS_POLICY : unknown;
+      if (want !== LIMITS_POLICY && !covers(want, headerPolicy(nf.meta))) throw new Error(`${name}: the policy for unknown names would block 404.html`);
       if (got !== want) throw new Error(`${name}: an unknown address ${probe} would get the policy "${got}", not "${want}"`);
     }
   }
