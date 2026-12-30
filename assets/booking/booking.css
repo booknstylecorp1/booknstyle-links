@@ -147,6 +147,9 @@ textarea.bk-input { resize: vertical; }
 .vs-actions { display: grid; gap: 10px; margin-top: 18px; }
 .vs-status { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; background: rgba(169, 205, 179, .12); color: var(--ok); }
 .vs-status.is-off { background: rgba(242, 167, 160, .12); color: var(--danger); }
+/* Room under the heading, and between the buttons and the arrival note */
+.center + .center > .bk-who { margin-top: 10px; }
+#vs-panel + .bk-note { margin-top: 14px; }
 
 @media (min-width: 560px) {
   .bk-box { padding: 26px 24px; }
