@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-5lYD37KurUHn2KAlBhGAVYEnfrpDPMvzMupxx6XeHDM='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-J0mPEo87wA5GH3WoOzb6eks9vrFioDjTSxysVYx4A4g='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -1820,14 +1820,19 @@
     support.parentNode.insertBefore(a, support.nextSibling.nextSibling);
   }
   // The web booking switch for a handle (server change 9). Anything but a
-  // plain true (an older server, a network error, no answer in 2.5 seconds)
-  // is off, and the page stays as it is without web booking.
+  // plain true (an older server, two network errors, no answer) is off, and
+  // the page stays as it is without web booking. Asked at once; the wait is
+  // counted from when the page itself is there to draw (the first call of what
+  // this returns), so a slow connection never turns booking into "get the app".
+  var SWITCH_WAIT_MS = 5000;
   function webOpenFor(h) {
-    if (!LIVE) return Promise.resolve(false);
-    return Promise.race([
-      rpc('web_booking_open', { p_handle: h }).then(function (v) { return v === true; }),
-      new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 2500); })
-    ]);
+    var ask = function () { return rpc('web_booking_open', { p_handle: h }); };
+    var asked = LIVE ? ask().then(function (v) { return v === null ? ask() : v; }).then(function (v) { return v === true; }) : Promise.resolve(false);
+    var answer = null;
+    return function () {
+      if (!answer) answer = Promise.race([asked, new Promise(function (resolve) { setTimeout(function () { resolve(false); }, SWITCH_WAIT_MS); })]);
+      return answer;
+    };
   }
   // With web booking on: the web copy of a first view read, else what the page has.
   function webCopy(name, h, have) {
@@ -1854,7 +1859,7 @@
         || TEST_SHOP_HANDLE.test(shopHandle)) { showGeneric(true); return; }
     var shopOpen = webOpenFor(shopHandle);
     var drawShop = function (shopPage, id) {
-      return shopOpen.then(function (open) {
+      return shopOpen().then(function (open) {
         if (!open) { showShop(shopPage, shopHandle, proHandle, id); return; }
         return Promise.all([webCopy('get_shop_page', shopHandle, shopPage), shopPicsOf(shopPage)]).then(function (r) { showShop(r[0], shopHandle, proHandle, id, true, r[1]); });
       });
@@ -1885,7 +1890,7 @@
     .then(function (res) { return res.ok ? res.json() : null; })
     .then(function (card) {
       if (card && card.id) {
-        var menu = open.then(function (o) { return o ? menuOf(card) : null; });
+        var menu = open().then(function (o) { return o ? menuOf(card) : null; });
         return fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_state_display', {
           method: 'POST',
           headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
@@ -1894,7 +1899,7 @@
           .then(function (res) { return res.ok ? res.json() : null; })
           .catch(function () { return null; })
           .then(function (display) {
-            return open.then(function (o) {
+            return open().then(function (o) {
               if (!o) { showPro(card, handle, display); return; }
               return Promise.all([webCopy('get_pro_invite_card', handle, card), menu]).then(function (r) { showPro(r[0], handle, display, true, r[1]); });
             });
@@ -1912,7 +1917,7 @@
         .catch(function () { return null; }))
         .then(function (shopPage) {
           if (shopPage && shopPage.shop && shopPage.shop.id) {
-            return open.then(function (o) {
+            return open().then(function (o) {
               if (!o) { showShop(shopPage, handle); return; }
               return Promise.all([webCopy('get_shop_page', handle, shopPage), shopPicsOf(shopPage)]).then(function (r) { showShop(r[0], handle, null, null, true, r[1]); });
             });

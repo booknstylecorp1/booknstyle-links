@@ -2152,7 +2152,10 @@
     function homeState() { return isShop ? shopPage.shop.state || '' : (B.place && B.place.state) || ''; }
     // The state where the visit is, until the client says another one.
     function guestTyped() { if (!B.typed.state) { var st = homeState(); if (C.US_STATES.some(function (x) { return x[0] === st; })) B.typed.state = st; } return B.typed; }
-    function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, ack.lines, B.factsKey]); }
+    // The words of the policy lines, in one order: the database sends a line's
+    // parts back in its own order (key, text, label), and that is not a change.
+    function lineWords(ack) { return JSON.stringify((Array.isArray(ack.lines) ? ack.lines : []).map(function (l) { return [l.key, l.label, l.text]; })); }
+    function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, lineWords(ack), B.factsKey]); }
 
     // notice: a code whose words go at the top (the amounts just changed, say).
     function showReview(quiet, notice) {
@@ -2336,7 +2339,7 @@
           return 'rebuilt';
         }
         var changed = w.label_text !== B.ack.label_text || w.button_line !== B.ack.button_line ||
-          w.policy_text_shown !== B.ack.policy_text_shown || JSON.stringify(w.lines || []) !== JSON.stringify(B.ack.lines || []);
+          w.policy_text_shown !== B.ack.policy_text_shown || lineWords(w) !== lineWords(B.ack);
         B.ack = w;
         if (!changed) { if (tick.checked) B.agreed = agreedKey(w); return 'same'; }
         labelWithTerms(tickText, w.label_text);
