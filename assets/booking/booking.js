@@ -1642,7 +1642,8 @@
     [list, gold].forEach(function (n) { if (n) { n.addEventListener('click', toUnsettled, true); n.addEventListener('keydown', toUnsettled, true); } });
     // From the tap on Book until its answer, what is being booked can't be
     // changed: another time or service then would be booked with no new tap.
-    function sending() { var b = B.ui && B.ui.bookBtn; return !!(b && b.isConnected && b.disabled && b.getAttribute('data-sent') === '1' && !reviewBox.hidden); }
+    // A refusal on the card is an answer: everything can be changed again.
+    function sending() { var b = B.ui && B.ui.bookBtn; return !!(b && b.isConnected && b.disabled && b.getAttribute('data-sent') === '1' && B.ui.bookErr.hidden && !reviewBox.hidden); }
     function whileSending(e) {
       if (!sending() || onPicture(e) || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') || e.target.closest('a[href]')) return;
       if (!e.target.closest('button, label, input, select, [role="button"], .bk-svc')) return;
@@ -2427,7 +2428,8 @@
     function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, lineWords(ack), B.factsKey]); }
 
     // notice: a code whose words go at the top (the amounts just changed, say).
-    function showReview(quiet, notice) {
+    // still: the page is not moved to that notice.
+    function showReview(quiet, notice, still) {
       var guest = !session;
       var another = B.another;
       B.another = false;
@@ -2608,7 +2610,8 @@
         B.serverWords[wordsKey(f.serviceId)] = w;
         if (typeof w.sales_tax_cents === 'number') B.taxTold[taxKey(f)] = w.sales_tax_cents;
         if (factsKey(chosenFacts()) !== B.factsKey) {
-          showReview(true, 'amount_changed');
+          // Not after a tap on Book: the page stays where the client is typing.
+          showReview(true, 'amount_changed', !bookBtn.disabled && reviewBox.contains(document.activeElement));
           return 'rebuilt';
         }
         var changed = w.label_text !== B.ack.label_text || w.button_line !== B.ack.button_line ||
@@ -2628,7 +2631,7 @@
         if (B.showWords !== shownWords) return;
         if (res.ok && res.data) { B.showWords(res.data.words); return; }
         // The server refuses this service already: said now, not after the card is typed.
-        if (res.status === 403 || res.status === 409) { say(res); bookBtn.disabled = true; }
+        if (res.status === 403 || res.status === 409) { idle(ui); say(res); bookBtn.disabled = true; }
       }); };
       B.wordsAsked = guest ? Promise.resolve() : B.askWords();
       // The bot check is ready before Book asks for it.
@@ -2655,7 +2658,7 @@
       if (another) { var cardH = B.card.node.querySelector('.bk-h3'); reveal(cardH, cardH); }
       else if (!quiet) reveal(reviewBox, h);
       // Said after a tap on Book, far below it: brought onto the screen.
-      else if (notice) keepInView(reviewBox.querySelector('.bk-notice'), true);
+      else if (notice && !still) keepInView(reviewBox.querySelector('.bk-notice'), true);
     }
     // Changes something above `node` without moving `node` on the screen.
     function keepPlace(node, change) {
@@ -2930,7 +2933,7 @@
           btn.disabled = false;
           btn.textContent = 'Book';
           if (!B.serverWords[wordsKey(f.serviceId)]) {
-            if (!B.ui.bookErr.hidden) { btn.disabled = true; return; }
+            if (!B.ui.bookErr.hidden) { idle(B.ui); btn.disabled = true; return; }
             say('network');
             B.wordsAsked = B.askWords();
             return;
