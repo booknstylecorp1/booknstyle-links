@@ -1,0 +1,194 @@
+/* Booking right on the link page (web plan, phase 3): the steps after a
+   service is tapped, and the "Your booking" page (/visit/). Loaded with
+   booking.js, never on the first view. Only the site's own look
+   (/assets/editorial.css): no new fonts, colors or outside files. */
+
+/* A service the client can tap */
+.bk-svc { cursor: pointer; flex-wrap: wrap; border-radius: 4px; transition: background-color .3s; }
+.bk-svc:hover { background: rgba(200, 149, 106, .04); }
+.bk-svc[aria-expanded="true"] { background: rgba(200, 149, 106, .06); }
+.bk-svc > .svc-name, .bk-svc > .svc-price { pointer-events: none; }
+.bk-times { flex: 1 0 100%; min-width: 0; max-width: 100%; margin-top: 12px; cursor: default; animation: bk-in .45s var(--ease-out) both; }
+@keyframes bk-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* The day strip */
+.bk-days { display: flex; max-width: 100%; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 -2px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.bk-day {
+  flex: none; scroll-snap-align: start; min-width: 58px; min-height: 72px; padding: 8px 6px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border: 0; border-radius: 16px; background: rgba(245, 244, 238, .03); box-shadow: inset 0 0 0 1px var(--line-soft);
+  color: var(--text); font: 500 13px/1.2 var(--sans); cursor: pointer; transition: box-shadow .3s, background-color .3s;
+}
+.bk-day .bk-dnum { font: 500 20px/1.1 var(--serif); }
+.bk-day .bk-dow, .bk-day .bk-mon { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.bk-day:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--champ-l); }
+.bk-day.is-on { background: var(--grad-gold); color: var(--ink-text); box-shadow: none; }
+.bk-day.is-on .bk-dow, .bk-day.is-on .bk-mon { color: rgba(22, 24, 43, .72); }
+.bk-day:disabled { opacity: .38; cursor: default; }
+.bk-more { min-width: 92px; font-size: 13px; color: var(--champ-l); }
+
+/* The times */
+.bk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 10px; }
+.bk-time, .bk-pro {
+  min-height: 44px; padding: 8px 10px; border: 0; border-radius: 999px; cursor: pointer;
+  background: rgba(245, 244, 238, .03); box-shadow: inset 0 0 0 1px var(--line); color: var(--text);
+  font: 600 14px/1.2 var(--sans); transition: box-shadow .3s, background-color .3s, transform .2s var(--ease-out);
+}
+.bk-time:hover, .bk-pro:hover { box-shadow: inset 0 0 0 1px var(--champ-l); }
+.bk-time:active, .bk-pro:active { transform: scale(.98); }
+.bk-time.is-on, .bk-pro.is-on { background: var(--grad-gold); color: var(--ink-text); box-shadow: none; }
+.bk-pros { margin-top: 14px; display: grid; gap: 8px; }
+.bk-pro { display: flex; justify-content: space-between; align-items: center; border-radius: 16px; padding: 10px 16px; text-align: left; }
+.bk-pro.is-on .svc-price { color: var(--ink-text); }
+.bk-times-ph { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 10px; }
+.bk-ph-chip { display: block; height: 44px; }
+.bk-ph-field { display: block; height: 120px; border-radius: 14px; }
+
+/* The panel after a time: details, review, booked */
+.bk-panel { margin-top: 26px; }
+.bk-box { margin-top: 18px; padding: 22px 18px; border-radius: 22px; background: rgba(10, 11, 17, .32); border: 1px solid var(--line-soft); animation: bk-in .5s var(--ease-out) both; }
+.bk-h { margin: 0 0 6px; font: 400 26px/1.15 var(--serif); letter-spacing: -.01em; }
+.bk-h:focus { outline: none; }
+.bk-h3 { margin: 22px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--champ-l); }
+.bk-h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
+.bk-lead { margin: 0 0 16px; color: var(--text-2); font-size: 15px; }
+.bk-help { display: block; margin: 8px 0 0; color: var(--text-3); font-size: 13px; text-wrap: pretty; overflow-wrap: anywhere; }
+.bk-note { margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: rgba(200, 149, 106, .08); border: 1px solid var(--line-soft); font-size: 14px; color: var(--text-2); }
+.bk-err { margin: 10px 0 0; color: var(--danger); font-size: 14px; }
+.bk-ok { margin: 8px 0 0; color: var(--ok); font-size: 15px; }
+.bk-label { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.bk-input {
+  display: block; width: 100%; min-height: 50px; padding: 12px 16px; border-radius: 14px;
+  border: 1px solid var(--field-line); background: var(--field); color: var(--text);
+  font: 400 16px/1.4 var(--sans); -webkit-appearance: none; appearance: none;
+}
+select.bk-input { background-image: linear-gradient(45deg, transparent 50%, var(--champ-l) 50%), linear-gradient(135deg, var(--champ-l) 50%, transparent 50%); background-position: calc(100% - 20px) 22px, calc(100% - 15px) 22px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 40px; }
+textarea.bk-input { resize: vertical; }
+.bk-input:focus { outline: none; border-color: var(--champ-l); box-shadow: 0 0 0 3px rgba(223, 185, 144, .18); }
+.bk-code { font-size: 26px; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; padding-left: calc(16px + .5em); }
+.bk-step .btn, .bk-box > .btn, .bk-form .btn { margin-top: 16px; }
+.bk-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.bk-link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--champ-l); font: 600 14px var(--sans); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.bk-link:disabled { color: var(--text-3); cursor: default; text-decoration: none; }
+.bk-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 359px) { .bk-row2 { grid-template-columns: 1fr; gap: 0; } .bk-box { padding: 20px 14px; } }
+
+/* Checkboxes and choices: the whole row is the target (44 points and up) */
+.bk-check, .bk-radio { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; min-height: 44px; cursor: pointer; font-size: 15px; color: var(--text-2); }
+.bk-check strong { display: block; color: var(--text); font-weight: 600; }
+.bk-check-input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--champ); cursor: pointer; }
+.bk-radio { align-items: center; padding: 10px 14px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-soft); margin-top: 8px; }
+.bk-radio:has(input:checked) { box-shadow: inset 0 0 0 1px var(--champ-l); background: rgba(200, 149, 106, .06); }
+.bk-agree { color: var(--text); }
+
+/* The summary and the money */
+.bk-sum, .bk-money { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 14px 0 0; font-size: 15px; }
+.bk-sum dt, .bk-money dt { color: var(--text-3); }
+.bk-sum dd, .bk-money dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.bk-sum dd .bk-help { margin-top: 2px; }
+.bk-money { padding-top: 14px; border-top: 1px solid var(--line-soft); grid-template-columns: minmax(0, 1fr) auto; }
+/* Amounts never break inside a number; the label wraps instead. */
+.bk-money dd { white-space: nowrap; overflow-wrap: normal; }
+.bk-money .bk-total { padding-top: 8px; border-top: 1px solid var(--line-soft); color: var(--text); font-weight: 600; }
+.bk-money dd.bk-total { color: var(--champ-l); }
+.bk-policy { margin-top: 6px; }
+.bk-policy-text { margin: 0; font-size: 14px; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+.bk-line { margin: 10px 0 0; font-size: 14px; color: var(--text-2); }
+.bk-line strong { color: var(--text); font-weight: 600; }
+.bk-cards { margin-top: 4px; }
+.bk-card-field { margin-top: 10px; min-height: 120px; }
+.bk-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.bk-id .btn { margin-top: 10px; }
+.bk-hold { margin: 16px 0 0; padding: 10px 14px; border-radius: 14px; background: rgba(200, 149, 106, .08); font-size: 13px; color: var(--text-2); }
+.bk-consent-line { margin: 14px 0 0; font-size: 13px; color: var(--text-3); text-wrap: pretty; }
+#bk-book { margin-top: 14px; }
+
+/* "You're booked" */
+.bk-done { text-align: left; }
+.bk-done .center { margin-bottom: 4px; }
+.bk-cal { margin-top: 16px; }
+.bk-app { margin-top: 18px; padding: 24px 20px; border-radius: 22px; text-align: center; background: linear-gradient(180deg, rgba(200, 149, 106, .10), rgba(200, 149, 106, .03)); border: 1px solid var(--line); }
+.bk-app-h { margin: 0; font: 400 24px/1.2 var(--serif); }
+.bk-app-h em { font-style: italic; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
+.bk-app .btn { margin-top: 18px; }
+/* The logo in its glass pill (the app's signature mark, owner Dec 5 2026) */
+.bk-pill-wrap { margin: 0 0 16px; }
+.bk-pill {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(245, 244, 238, .10), rgba(245, 244, 238, .03));
+  border: 1px solid rgba(245, 244, 238, .16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 10px 24px -14px rgba(0, 0, 0, .7);
+  -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+}
+.bk-pill img { width: 22px; height: auto; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .45)); }
+.bk-pill span { font-size: 11px; font-weight: 600; letter-spacing: .28em; margin-right: -.28em; text-transform: uppercase; color: var(--text); }
+/* "This email", shown under the line (item 2) */
+.bk-app-email { display: inline-block; max-width: 100%; margin: 12px 0 0; padding: 6px 14px; border-radius: 999px; background: rgba(10, 11, 17, .45); box-shadow: inset 0 0 0 1px var(--line-soft); font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+/* What only the app does (item 3): a quiet list, never a second button */
+.bk-perks-h { margin: 20px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .24em; margin-right: -.24em; text-transform: uppercase; color: var(--champ-l); }
+.bk-perks { list-style: none; margin: 12px auto 0; padding: 0; display: grid; gap: 9px; width: fit-content; max-width: 100%; text-align: left; }
+.bk-perks li { position: relative; padding-left: 22px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.bk-perks li::before { content: ""; position: absolute; left: 3px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--grad-gold); box-shadow: 0 0 0 3px rgba(200, 149, 106, .14); }
+.bk-form { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+
+/* Turnstile: shown only when Cloudflare must ask (almost never) */
+.bk-turnstile { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 20; }
+
+/* The "Your booking" page */
+.vs-actions { display: grid; gap: 10px; margin-top: 18px; }
+.vs-status { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; background: rgba(169, 205, 179, .12); color: var(--ok); }
+.vs-status.is-off { background: rgba(242, 167, 160, .12); color: var(--danger); }
+
+@media (min-width: 560px) {
+  .bk-box { padding: 26px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bk-times, .bk-box { animation: none; }
+  .bk-day, .bk-time, .bk-pro, .bk-svc { transition: none; }
+  .bk-time:active, .bk-pro:active { transform: none; }
+}
+
+/* Who is signed in, with "Not you?" (a shared phone or a salon tablet) */
+.bk-who { margin: -4px 0 14px; font-size: 13px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.bk-who strong { color: var(--text); font-weight: 600; }
+.bk-who .bk-notyou { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
+/* A short status line at the top of the review card (the amounts changed) */
+.bk-notice { margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; background: rgba(200, 149, 106, .08); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font-size: 14px; line-height: 1.5; }
+/* A saved card for a sign-in this browser kept: the email again first */
+.bk-reverify { margin: 0 0 12px; }
+.bk-again { display: inline-flex; min-height: 44px; margin-top: 4px; }
+
+/* A service the server would refuse (booking.js skinFilter): never shown. */
+#services > li[hidden],
+#shop-menu > li[hidden] { display: none !important; }
+
+/* Morning, Afternoon, Evening over the day's quarter hours */
+.bk-part { margin: 16px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); }
+.bk-places { margin: 2px 0 14px; display: grid; gap: 8px; }
+.bk-places .bk-label { margin: 0; }
+.bk-places .bk-pro .bk-help { margin: 0; text-align: right; }
+.bk-places .bk-pro.is-on .bk-help { color: rgba(22, 24, 43, .72); }
+
+/* The money, as the app's Summary: the total first where the law asks for it */
+.bk-money .bk-grand { font-weight: 600; color: var(--text); font-size: 17px; }
+.bk-money dd.bk-grand { color: var(--champ-l); }
+.bk-fee-label { display: inline-flex; align-items: center; gap: 2px; margin: -12px 0; white-space: nowrap; }
+.bk-i { width: 44px; height: 44px; margin: 0 0 0 -8px; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: italic 500 13px/1 var(--serif); color: var(--champ-l); position: relative; }
+.bk-i::before { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--champ-l); }
+.bk-fee-info { padding: 12px 14px; border-radius: 14px; background: rgba(200, 149, 106, .08); color: var(--text-2); }
+.bk-check a { color: var(--champ-l); text-underline-offset: 3px; }
+
+/* The app, quietly, where the app is the way on */
+a.bk-link { display: inline-flex; align-items: center; }
+/* The policy agreed to, folded away on the confirmation */
+.bk-agreed summary { cursor: pointer; min-height: 28px; font-size: 15px; font-weight: 600; color: var(--text); }
+.bk-agreed summary::marker { color: var(--champ-l); }
+.bk-agreed .bk-lines { margin-top: 10px; }
+.bk-seeit { margin-top: 16px; }
+
+/* The open service sits inside its own soft panel, its words clear of the edge. */
+.services > li.bk-svc[aria-expanded="true"], .bk-svc[aria-expanded="true"] { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; border-radius: 16px; }
+
+/* Who is booking, and Not you?, on one even line */
+.bk-who { display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px; }
+.center > .bk-who { justify-content: center; }

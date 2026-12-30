@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-43fJtD7Z9a1nNawg+sP1ReqLjAQ0nYtbJEChUj5rtOg='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-va49xR0L/ifdAyIGfGXYVHrF/Yhu0lAbH8lWfud4ekk='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -327,8 +327,11 @@
   // A booking the client's pro made: ?offer=<token> (295, app/offer/[token].tsx).
   if (query.has('offer')) {
     showOffer((query.get('offer') || '').trim().toLowerCase(), isPhone, /android/i.test(ua));
+    offerOnTheWeb((query.get('offer') || '').trim().toLowerCase());
     return;
   }
+
+  bookingOnTheWeb((query.get('b') || query.get('booking') || '').trim());
 
   if (!isPhone) {
     // A computer can't open the phone app: a code to scan instead.
@@ -360,6 +363,42 @@
     var accent = document.createElement('em');
     accent.textContent = accentWord;
     title.appendChild(accent);
+  }
+
+  // Web booking: may this link be shown on the web? A plain yes or no from the
+  // database, never whose link it is. Anything but yes leaves this page as is.
+  function webAsk(args, onYes) {
+    var KEY = 'sb_publishable_Vc4MPxSdXx1FmL3562bLUQ_A_KwQeVe';
+    if (!window.fetch) return;
+    fetch('https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/web_booking_link_open', {
+      method: 'POST',
+      headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args)
+    }).then(function (r) { return r.ok ? r.json() : false; }).then(function (yes) { if (yes === true) onYes(); }).catch(function () {});
+  }
+  function offerOnTheWeb(token) {
+    if (!/^[0-9a-f]{32}$/.test(token)) return;
+    webAsk({ p_offer: token, p_booking: null }, function () { location.replace('/visit/?offer=' + token); });
+  }
+  // A booking: its id, or the 22 characters a text carries.
+  function bookingOnTheWeb(code) {
+    if (!/^[A-Za-z0-9_-]{22}$/.test(code) && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(code)) return;
+    webAsk({ p_offer: null, p_booking: code }, function () {
+      document.title = 'Your booking · BookNStyle';
+      setTitle('Your ', 'booking');
+      $('sub').textContent = isPhone ? 'See it here, or get the app.' : 'See it here, or get the app on your phone.';
+      var get = $('open');
+      var view = document.createElement('a');
+      view.id = 'view-booking';
+      view.className = 'btn btn--gold btn--block';
+      view.href = '/visit/?b=' + encodeURIComponent(code);
+      view.textContent = 'View your booking';
+      get.parentNode.insertBefore(view, get);
+      get.className = 'btn btn--ghost btn--block';
+      get.style.marginTop = '12px';
+      get.firstChild.nodeValue = 'Get the app ';
+      $('qr').hidden = true;
+    });
   }
 
   // The invite page: get the app, then the same link opens the invite in it.

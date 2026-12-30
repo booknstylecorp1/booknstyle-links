@@ -1,0 +1,2376 @@
+/* BookNStyle: booking right on the link page (web plan, phase 3, Dec 4 2026).
+ *
+ * Loaded by the booking page (index.html / 404.html, and so every
+ * /book/<handle> page) only when the web booking switch is on for that page
+ * and the client taps a service or the gold button, so the first view stays
+ * small inside Instagram and TikTok. Also loaded by the "Your booking" page
+ * (/visit/), which uses the shared parts below (window.BNSBook).
+ *
+ * The rules this file keeps (scripts/booking-guard.mjs on the links site checks the
+ * ones a machine can):
+ *  - Text from the database (names, policies, services, forms) is only ever
+ *    set as text (textContent), never as page code (no HTML strings).
+ *  - Money is decided by the server. The page shows the amounts it expects
+ *    and sends no amount: the web booking function makes the booking, and the
+ *    web payment function takes Stripe's confirmation token and finishes each
+ *    payment on our server. This file never calls the app's payment start or
+ *    its after-sheet step.
+ *  - Typed cards only: Stripe's card field with Apple Pay, Google Pay and
+ *    Link off.
+ *  - Errors are read by code (the server's reply code, the database hint, the
+ *    HTTP status), never by message text.
+ *  - Nothing here links to the billing pages.
+ *  - No page spinners: buttons say what they are doing, and the times show a
+ *    quiet placeholder while they load.
+ *
+ * The server contract (the web booking server track builds it; the local
+ * mock in scripts/tests/web-booking-page.playwright.cjs answers it): see
+ * API below and scripts/web-booking/CONTRACT.md in the app repository.
+ */
+(function () {
+  'use strict';
+
+  var C = window.BNSCore;
+  if (!C) return;
+
+  // ---------------------------------------------------------------------
+  // Settings from the page
+  // ---------------------------------------------------------------------
+  var CFG = window.BNSConfig || {};
+  var SUPABASE_URL = CFG.supabaseUrl;
+  var KEY = CFG.supabaseKey;
+  var FN = SUPABASE_URL + '/functions/v1/';
+  var WEB_VERSION = 'web 2026-12-30';
+  var SESSION_KEY = 'bns-web-session';
+  var CHECKOUT_KEY = 'bns-web-checkout';
+  // This tab's own sign-in (sessionStorage): a sign-in kept in the browser from
+  // an earlier visit (a shared phone, a salon tablet) never uses a saved card.
+  var FRESH_KEY = 'bns-web-fresh';
+  // The booking whose payment is under way, for /pay-return/ (a bank's
+  // full-page check comes back there) and for a reload.
+  var PAYING_KEY = 'bns-web-paying';
+  var DAYS_SHOWN = 21;
+  var MAX_DAYS = 62; // 076's limit, the same as the app
+  // A web deposit booking can need three checks in a row (the card setup, the
+  // deposit on the seller's account, the fee); waiting on "processing" is
+  // counted on its own.
+  var BANK_CHECK_ROUNDS = 4;
+  var PROCESSING_POLLS = 7;
+  C.configureWebSupabase({ url: SUPABASE_URL, key: KEY });
+
+  // ---------------------------------------------------------------------
+  // Small helpers (text only, never HTML)
+  // ---------------------------------------------------------------------
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+        var v = attrs[k];
+        if (v === null || v === undefined || v === false) continue;
+        if (k === 'text') n.textContent = String(v);
+        else if (k === 'class') n.className = v;
+        else if (k === 'on') { for (var ev in v) n.addEventListener(ev, v[ev]); }
+        else if (k === 'hidden') n.hidden = !!v;
+        else if (k === 'disabled') n.disabled = !!v;
+        else if (k === 'checked') n.checked = !!v;
+        else if (k === 'value') n.value = v;
+        else n.setAttribute(k, v === true ? '' : String(v));
+      }
+    }
+    (kids || []).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return n;
+  }
+  function clear(n) { while (n && n.firstChild) n.removeChild(n.firstChild); return n; }
+  // "10:00 AM" never breaks across two lines.
+  function keepTime(t) { return String(t).replace(/(\d) ([AP]M)/g, '$1\u00a0$2'); }
+  function money(cents) { return C.formatUsd(Math.max(0, Math.round(Number(cents) || 0))); }
+  function store(kind) {
+    try { return kind === 'local' ? window.localStorage : window.sessionStorage; } catch (e) { return null; }
+  }
+  function readJson(kind, key) {
+    try { var s = store(kind); var v = s && s.getItem(key); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function writeJson(kind, key, value) {
+    try { var s = store(kind); if (!s) return; if (value === null) s.removeItem(key); else s.setItem(key, JSON.stringify(value)); } catch (e) { /* storage blocked: this visit only */ }
+  }
+  function reduceMotion() {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+  function reveal(node, focusNode) {
+    if (!node) return;
+    try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
+    if (focusNode) { focusNode.setAttribute('tabindex', '-1'); try { focusNode.focus({ preventScroll: true }); } catch (e) { focusNode.focus(); } }
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // ---------------------------------------------------------------------
+  // Words the web shows for each reply code (the web contract, section 5:
+  // errors are mapped by code, never by message text).
+  // ---------------------------------------------------------------------
+  var ERROR_WORDS = {
+    network: "We couldn't reach BookNStyle. Check your connection and try again.",
+    rate_limited: 'Too many tries for now. Please wait a few minutes and try again.',
+    too_many: 'Too many tries for now. Please wait a few minutes and try again.',
+    signed_out: 'Please enter your email again to keep going.',
+    code_invalid: "That code isn't right. Check the newest email from BookNStyle and try again.",
+    code_wrong: "That code isn't right. Check the newest email from BookNStyle and try again.",
+    code_expired: 'That code has expired. Tap Send a new code.',
+    code_locked: 'Too many tries with that code. Tap Send a new code.',
+    bot_check: "We couldn't confirm this browser. Please try again.",
+    slot_taken: 'Sorry, that time was just taken. Please pick another time.',
+    time_passed: 'That time has passed. Please pick another time.',
+    policy_changed: 'The policies just changed. Please read them again and check the box.',
+    policy_ack_invalid: 'The policies just changed. Please read them again and check the box.',
+    shop_needs_update: 'This page needs a refresh. Please reload it and try again.',
+    not_enabled: "Booking on the web isn't available for this page right now. Get the app to book.",
+    web_booking_off: "Booking on the web isn't available for this page right now. Get the app to book.",
+    not_bookable: 'This service is no longer available. Please pick another one.',
+    booking_refused: "This time can't be booked. Please pick another time.",
+    state_closed: "BookNStyle isn't taking bookings in this state yet.",
+    category_hidden: "These bookings aren't offered on BookNStyle in this state yet.",
+    booking_limit: "Your account can't make new bookings right now. Please contact support@booknstyle.com.",
+    open_checkouts: 'You have another booking waiting for payment. Finish or cancel it first.',
+    declined: 'Your card was declined. You have not been charged. Please try another card.',
+    wallet_card: 'Please use a card typed in here. Cards from Apple Pay or Google Pay can\'t hold your booking yet.',
+    not_a_card: 'Please use a credit or debit card.',
+    banned_card: "This card can't be used on BookNStyle. You haven't been charged.",
+    card_not_yours: 'Please choose one of your own cards.',
+    shop_card_refused: "This shop couldn't accept that card. Please try another card.",
+    needs_bank_check: 'Your bank needs to confirm this payment. Please try again.',
+    bank_check_failed: "Your bank didn't confirm this payment. You haven't been charged. Please try again.",
+    bank_check_cancelled: "Payment cancelled, so this booking isn't confirmed. Any hold on your card for it is let go.",
+    card_incomplete: 'Please finish your card details.',
+    released: 'That time was released before your payment finished. Please book again.',
+    closed: 'This booking is no longer open. Please book again.',
+    expired_refunded: 'This booking is no longer open. Anything charged has been refunded. Please book again.',
+    already_paid: "This booking is already paid. Your confirmation email has the details.",
+    not_open: 'This booking is no longer waiting for payment. Check your email before you book again.',
+    amount_changed: 'The amounts just changed. Please check them below and book again.',
+    seller_not_ready: "This pro can't take card payments right now. Please try again later.",
+    try_again: "We couldn't finish that just now. Please try again in a moment.",
+    server_error: 'Something went wrong. Please try again.',
+    not_web_booking: 'Please book again on this page.',
+    forbidden: 'This booking belongs to another account. Sign in with the email you booked with.',
+    not_found: "We couldn't find that booking.",
+    open_in_app: 'Please open this booking in the BookNStyle app.',
+    outside_hours: "That time is outside your pro's hours. Please pick another time.",
+    reschedule_refused: "This booking can't move to that time. Please check the reschedule policy, or message your pro in the app.",
+    // The page doesn't know how a payment ended (the connection dropped, say):
+    // the server finishes it, so the time is never let go from here.
+    checking: "We're still checking your payment. Please don't book again yet. If it went through, your confirmation email is on its way. If it didn't, the time is let go within 15 minutes and anything charged is refunded.",
+    // Refusals newer than December (225, 230, 297, 351 to 369 and 375).
+    times_failed: "We couldn't load the open times. Check your connection and try again.",
+    details_needed: 'We need a few more details before you book.',
+    pay_choice_changed: 'This pro just changed how they take payment. Nothing was charged. Please check the details below and book again.',
+    book_in_app: 'This booking is paid in person right now, so it is made in the app. Nothing was charged.',
+    tax_in_app: 'This booking includes New York City sales tax, so it is made in the app for now. Nothing was charged.',
+    tax_changed: 'The sales tax for this booking just changed. Nothing was charged. Please check the new total and book again.',
+    in_progress: 'Your payment is already going through. Please wait a moment.',
+    pro_away: 'This pro is away then. Please pick another time.',
+    medical_service: "This service can't be booked on BookNStyle.",
+    skin_service_not_bookable: "This service can't be booked in this state right now. Please pick another one.",
+    injectables_closed: "This service can't be booked right now. Please pick another one.",
+    credential_pending: "This pro can't take bookings for this service yet. Please pick another one.",
+    state_coming_soon: "BookNStyle isn't open in this state yet.",
+    state_unknown: "This pro's page isn't ready for bookings yet. Please try again later.",
+    own_business_paused: 'This pro takes bookings through their shop right now.',
+    booking_consent_required: 'This service needs one more OK from you, and that step is in the app. Nothing was charged.',
+    plan_inactive: "This pro isn't taking new bookings right now.",
+    not_taking_bookings: "This pro isn't taking new bookings right now.",
+    cards_off: "This pro can't take card payments right now, so this service can't be booked yet.",
+    blocked: "You can't book this pro.",
+    client_dispute_open: C.bookingBlockMessage('dispute_open'),
+    client_restricted: C.bookingBlockMessage('restricted'),
+    prices_need_update: 'The prices just changed. Please check them and book again.',
+    intake_visit_started: C.INTAKE_LOCKED.started,
+    policy_ack_required: 'Please check the box to agree to the policies, then book again.',
+    offer_not_waiting: 'This booking is no longer waiting for you.',
+    account_closed: 'This account is closed. Please email support@booknstyle.com.',
+    account_limited: "This account can't book right now. Please email support@booknstyle.com.",
+    finish_in_app: 'Please open the BookNStyle app once to finish your account, then book here.',
+    deposit_in_app: 'This service takes a deposit, so it is booked in the app for now.',
+    not_updatable: "This booking's card can't be changed right now.",
+    mismatch: "This card doesn't match this booking. Please try again.",
+    offer_not_yours: 'This booking was sent to someone else.',
+    generic: 'Something went wrong. Please try again.'
+  };
+  // Refusals whose way on is the app: a "Get the app" link shows under them.
+  var IN_THE_APP = { finish_in_app: 1, deposit_in_app: 1, service_in_app: 1, book_in_app: 1, tax_in_app: 1, booking_consent_required: 1, web_booking_off: 1, not_enabled: 1 };
+  // Answers that are a plain no before anything reached the card: the time
+  // can be let go at once. Anything else (no answer, a server fault) is asked
+  // of the server again first.
+  var NO_CHARGE = {
+    bot_check: 1, too_many: 1, rate_limited: 1, bad_request: 1, time_passed: 1, not_web_booking: 1, state_closed: 1,
+    amount_changed: 1, tax_changed: 1, tax_in_app: 1, seller_not_ready: 1, card_not_yours: 1, card_incomplete: 1, forbidden: 1, not_found: 1, not_started: 1, signed_out: 1
+  };
+  function words(code) { return ERROR_WORDS[code] || ERROR_WORDS.generic; }
+  // A refusal this page has no words for yet: the server's own sentence, which
+  // is written for clients (the same one the app shows), else the plain words.
+  function wordsFor(res) {
+    var code = codeOf(res);
+    if (ERROR_WORDS[code] && code !== 'generic' && code !== 'booking_refused') return ERROR_WORDS[code];
+    var m = res && res.data && res.data.message;
+    return typeof m === 'string' && m.trim().length > 7 && m.length <= 300 ? m.trim() : words(code);
+  }
+  // The reply's code: our functions' own code, the database's hint (P0001),
+  // or the HTTP status.
+  function codeOf(res) {
+    if (!res) return 'network';
+    var d = res.data || {};
+    var c = typeof d.code === 'string' ? d.code : typeof d.error === 'string' && /^[a-z_]{2,40}$/.test(d.error) ? d.error
+      : typeof d.error_code === 'string' ? d.error_code : typeof d.hint === 'string' ? d.hint : '';
+    if (c) return c;
+    if (res.status === 0) return 'network';
+    if (res.status === 401) return 'signed_out';
+    if (res.status === 429) return 'rate_limited';
+    if (res.status === 409) return 'slot_taken';
+    return 'generic';
+  }
+
+  // ---------------------------------------------------------------------
+  // Session: the client's sign-in, kept in this browser (Privacy: web
+  // sign-in storage). Refreshed with Supabase's refresh step when it is
+  // about to end.
+  // ---------------------------------------------------------------------
+  var session = readJson('local', SESSION_KEY);
+  function freshId(s) { return s ? String(s.user_id || s.email || '') : ''; }
+  // True only for a sign-in made by code in this tab (this visit).
+  function sessionIsFresh() { return !!(session && freshId(session) && readJson('session', FRESH_KEY) === freshId(session)); }
+  function setSession(s) {
+    session = s && s.access_token ? {
+      access_token: s.access_token,
+      refresh_token: s.refresh_token || null,
+      expires_at: Number(s.expires_at) || Math.floor(Date.now() / 1000) + (Number(s.expires_in) || 3600),
+      email: s.email || (s.user && s.user.email) || null,
+      user_id: s.user_id || (s.user && s.user.id) || null
+    } : null;
+    writeJson('local', SESSION_KEY, session);
+    if (!session) writeJson('session', FRESH_KEY, null);
+    C.configureWebSupabase({ token: session ? session.access_token : null });
+  }
+  // "Not you?": forget the sign-in here and end it on the server too (its
+  // refresh token stops working), then the caller asks for an email again.
+  function signOut() {
+    return refreshIfNeeded().then(function (s) {
+      var token = s && s.access_token;
+      setSession(null);
+      if (!token) return;
+      return fetch(SUPABASE_URL + '/auth/v1/logout?scope=local', {
+        method: 'POST', keepalive: true,
+        headers: { apikey: KEY, Authorization: 'Bearer ' + token }
+      }).then(function () {}, function () {});
+    }, function () { setSession(null); });
+  }
+  // "Booking as rae@example.com · Not you?"
+  function whoLine(lead, onOut) {
+    var email = session && session.email;
+    var out = el('button', { type: 'button', class: 'bk-link bk-notyou', text: 'Not you?' });
+    out.addEventListener('click', function () {
+      out.disabled = true;
+      signOut().then(onOut);
+    });
+    return el('p', { class: 'bk-who' }, [el('span', {}, [lead + ' ', email ? el('strong', { text: email }) : 'this saved sign-in']), el('span', { text: ' \u00b7 ' }), out]);
+  }
+  if (session) C.configureWebSupabase({ token: session.access_token });
+
+  function refreshIfNeeded() {
+    if (!session) return Promise.resolve(null);
+    if (session.expires_at - 60 > Date.now() / 1000) return Promise.resolve(session);
+    if (!session.refresh_token) { setSession(null); return Promise.resolve(null); }
+    return fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: session.refresh_token })
+    }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (s) {
+      if (s && s.access_token) { setSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_in: s.expires_in, expires_at: s.expires_at, user: s.user, email: session.email }); return session; }
+      setSession(null);
+      return null;
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // The server (one place, so the contract can't drift)
+  // ---------------------------------------------------------------------
+  function call(name, body, opts) {
+    opts = opts || {};
+    var go = function () {
+      var token = opts.auth && session ? session.access_token : KEY;
+      return fetch(FN + name, {
+        method: 'POST',
+        headers: { apikey: KEY, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      }).then(function (r) {
+        return r.text().then(function (t) {
+          var data = null;
+          try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
+          return { ok: r.ok, status: r.status, data: data };
+        });
+      }, function () { return { ok: false, status: 0, data: null }; });
+    };
+    return (opts.auth ? refreshIfNeeded() : Promise.resolve(null)).then(function () {
+      if (opts.auth && !session) return { ok: false, status: 401, data: { code: 'signed_out' } };
+      return go().then(function (res) {
+        if (res.status === 401 && opts.auth) setSession(null);
+        return res;
+      });
+    });
+  }
+
+  // The server's web functions; every name and shape: scripts/web-booking/CONTRACT.md.
+  function rpc(name, args) {
+    return refreshIfNeeded().then(function (s) {
+      if (!s) return { ok: false, status: 401, data: { code: 'signed_out' } };
+      return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+        method: 'POST',
+        headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(args || {})
+      }).then(function (r) {
+        return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
+      }, function () { return { ok: false, status: 0, data: null }; });
+    });
+  }
+  var API = {
+    handle: '', // the page's handle, for the counts
+    // web-booking-read: the page's reads
+    context: function (q) { q = q || {}; return call('web-booking-read', { action: 'context', handle: q.handle || null, shop_handle: q.shopHandle || null, pro_handle: q.proHandle || null }, { auth: !!session }); },
+    me: function (q) {
+      if (q.offer) q = { handle: null, offer: q.offer };
+      // Saved typed cards come from the web payment function (server change 4).
+      return Promise.all([
+        call('web-booking-read', { action: 'me', handle: q.handle || null, shop_handle: q.shopHandle || null, pro_handle: q.proHandle || null, offer: q.offer || null }, { auth: true }),
+        call('web-booking-pay', { action: 'cards' }, { auth: true })
+      ]).then(function (r) {
+        var me = r[0];
+        if (me.ok && me.data && r[1].ok && r[1].data && Array.isArray(r[1].data.cards)) me.data.saved_cards = r[1].data.cards;
+        return me;
+      });
+    },
+    booking: function (id) { return call('web-booking-read', { action: 'booking', appointment_id: id }, { auth: true }); },
+    // web-booking-create: the server's words for a service, then the booking (server changes 2, 8, 9)
+    // ask: { payment_choice, location_id, start_at }, so the words carry the way to pay and that visit's sales tax.
+    words: function (serviceId, ask) { return call('web-booking-create', Object.assign({ action: 'words', service_id: serviceId }, ask || {}), { auth: true }); },
+    create: function (b) { return call('web-booking-create', Object.assign({ action: 'book' }, b), { auth: true }); },
+    // A booking whose payment failed is let go at once, and only by the payment
+    // function: it lets any held money go first, then the time (027), and it
+    // answers 'confirmed' when the booking turned out to be paid. No answer:
+    // the server lets the time go on its own.
+    release: function (id) { return call('web-booking-pay', { action: 'abandon', appointment_id: id }, { auth: true }); },
+    // Is web booking open for this link's pro? A plain yes or no, never whose
+    // link it is (378 web_booking_link_open). Rejects when nobody answered.
+    offerOpen: function (token) {
+      return C.db.rpc('web_booking_link_open', { p_offer: token, p_booking: null }).then(function (r) { if (r.error) throw r.error; return r.data === true; });
+    },
+    // A booking the client's pro made for them (295): the app's own reads and
+    // its own "Not for me"; the confirm goes through the web function.
+    offer: function (token) { return rpc('get_pro_added_offer', { p_token: token }); },
+    offerDecline: function (token) { return rpc('decline_pro_added_visit', { p_token: token }); },
+    offerWords: function (token, choice) { return call('web-booking-create', { action: 'offer_words', token: token, payment_choice: choice || null }, { auth: true }); },
+    offerConfirm: function (b) { return call('web-booking-create', Object.assign({ action: 'offer_confirm' }, b), { auth: true }); },
+    // web-booking-cancel: by policy; the server sends the pro's notice (server change 7)
+    cancel: function (id) { return call('web-booking-cancel', { appointment_id: id }, { auth: true }); },
+    // web-booking-pay: the web payment function (server changes 3, 4, 12)
+    pay: function (b) { return call('web-booking-pay', Object.assign({ action: 'pay' }, b), { auth: true }); },
+    confirm: function (id) { return call('web-booking-pay', { action: 'resume', appointment_id: id }, { auth: true }); },
+    // The server's own amounts for a booking it just made (what the card field is set up for).
+    summary: function (id) { return call('web-booking-pay', { action: 'summary', appointment_id: id }, { auth: true }); },
+    // A new card for a booking: its own answer, and its own step after the
+    // bank's check, which says 'saved' only when that card was saved.
+    updateCard: function (b) { return call('web-booking-pay', Object.assign({ action: 'update_card' }, b), { auth: true }); },
+    updateCardResume: function (id) { return call('web-booking-pay', { action: 'update_card_resume', appointment_id: id }, { auth: true }); },
+    // The service-price hold right after a card booking, as the app does
+    // (lib/payments.ts secureServiceHold); the server places it only inside 48
+    // hours. bank_check: the client is here, so a bank's check can run now.
+    secureHold: function (id) { return call('stripe-secure-holds', { appointment_id: id, bank_check: true }, { auth: true }); },
+    // /pay-return/ without this tab's note of the booking: which booking a
+    // payment or card setup belongs to (the client's own only).
+    find: function (intentId) {
+      var body = { action: 'find' };
+      body[/^seti_/.test(intentId) ? 'setup_intent' : 'payment_intent'] = intentId;
+      return call('web-booking-pay', body, { auth: true });
+    },
+    // web-signin-code: our own email codes (server change 11)
+    sendCode: function (email, token) { return call('web-signin-code', { action: 'send', mode: 'web', email: email, turnstile_token: token || null }); },
+    verifyCode: function (email, code) { return call('web-signin-code', { action: 'verify', mode: 'web', email: email, code: code }); },
+    saveProfile: function (b) { return call('web-signin-code', Object.assign({ action: 'details' }, b), { auth: true }); },
+    // The app's own server steps, unchanged: the one free reschedule and Report a problem.
+    reschedule: function (id, startIso) { return call('reschedule-booking', { appointment_id: id, new_start_at: startIso }, { auth: true }); },
+    report: function (b) { return call('create-support-ticket', b, { auth: true }); },
+    // Cookieless visit counts (server change 10). Never waits, never retries.
+    count: function (event, extra) {
+      try {
+        var body = JSON.stringify(Object.assign({ event: event, path: API.handle ? '/book/' + API.handle : '/' }, extra || {}));
+        fetch(FN + 'web-visit', { method: 'POST', keepalive: true, headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: body }).catch(function () {});
+      } catch (e) { /* counting never gets in the way */ }
+    }
+  };
+
+  // ---------------------------------------------------------------------
+  // Outside scripts, loaded only when needed: Stripe.js from Stripe, and
+  // Cloudflare Turnstile (the bot check, almost always invisible).
+  // ---------------------------------------------------------------------
+  var loaded = {};
+  function loadScript(src) {
+    if (loaded[src]) return loaded[src];
+    loaded[src] = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = function () { resolve(); };
+      s.onerror = function () { delete loaded[src]; reject(new Error('load')); };
+      document.head.appendChild(s);
+    });
+    return loaded[src];
+  }
+  var STRIPE_JS = 'https://js.stripe.com/v3/';
+  var TURNSTILE_JS = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  function stripeReady() { return loadScript(STRIPE_JS).then(function () { return window.Stripe; }); }
+
+  var stripes = {};
+  function stripeFor(pk, account) {
+    var key = (account || '') + '|' + pk;
+    if (!stripes[key]) stripes[key] = account ? window.Stripe(pk, { stripeAccount: account }) : window.Stripe(pk);
+    return stripes[key];
+  }
+
+  // One Turnstile widget per page, asked for a fresh token each time.
+  var turnstileBox = null;
+  var turnstileId = null;
+  // `action` names the step (signin, book, pay); the server checks it, so a
+  // token made for one step never opens another.
+  function turnstileToken(siteKey, action) {
+    if (!siteKey) return Promise.resolve(null);
+    return loadScript(TURNSTILE_JS).then(function () {
+      return new Promise(function (resolve) {
+        var done = false;
+        var finish = function (t) { if (!done) { done = true; resolve(t || null); } };
+        if (!turnstileBox) {
+          turnstileBox = el('div', { class: 'bk-turnstile', 'aria-hidden': 'false' });
+          document.body.appendChild(turnstileBox);
+        }
+        var limit = setTimeout(function () { finish(null); }, 20000);
+        try {
+          if (turnstileId !== null) window.turnstile.remove(turnstileId);
+          turnstileId = window.turnstile.render(turnstileBox, {
+            sitekey: siteKey,
+            action: action,
+            appearance: 'interaction-only',
+            callback: finish,
+            'error-callback': function () { finish(null); },
+            'expired-callback': function () { finish(null); },
+            // It asks for a tap: the client gets as long as they need.
+            'before-interactive-callback': function () { clearTimeout(limit); }
+          });
+        } catch (e) { finish(null); }
+      });
+    }, function () { return null; });
+  }
+
+  // ---------------------------------------------------------------------
+  // Sign-in by email code (section 7). Used by booking and by /visit/.
+  // opts: { container, siteKey (or a function answering it), onSignedIn(info), heading, onChange(email), saved }
+  // ---------------------------------------------------------------------
+  var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  function signInCard(opts) {
+    var box = clear(opts.container);
+    var saved = opts.saved || {};
+    var h = el('h2', { class: 'bk-h', text: opts.heading || 'Your details' });
+    var lead = el('p', { class: 'bk-lead', text: 'Enter your email and we\'ll send you a 6-digit code. No password needed.' });
+    var emailIn = el('input', { id: 'bk-email', class: 'bk-input', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'off', spellcheck: 'false', required: true, value: saved.email || '' });
+    var emailLabel = el('label', { class: 'bk-label', for: 'bk-email', text: 'Email' });
+    var sendBtn = el('button', { type: 'button', class: 'btn btn--gold btn--block bk-send', text: 'Send my code' });
+    var emailErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+    var emailStep = el('div', { class: 'bk-step' }, [emailLabel, emailIn, emailErr, sendBtn]);
+
+    var codeIn = el('input', { id: 'bk-code', class: 'bk-input bk-code', type: 'text', name: 'one-time-code', autocomplete: 'one-time-code', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '6', 'aria-describedby': 'bk-code-help' });
+    var codeLabel = el('label', { class: 'bk-label', for: 'bk-code', text: '6-digit code' });
+    var codeHelp = el('p', { id: 'bk-code-help', class: 'bk-help' });
+    var codeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+    var verifyBtn = el('button', { type: 'button', class: 'btn btn--gold btn--block', text: 'Continue' });
+    var resendBtn = el('button', { type: 'button', class: 'bk-link', text: 'Send a new code', disabled: true });
+    var otherBtn = el('button', { type: 'button', class: 'bk-link', text: 'Use another email' });
+    var codeStep = el('div', { class: 'bk-step', hidden: true }, [codeHelp, codeLabel, codeIn, codeErr, verifyBtn, el('div', { class: 'bk-links' }, [resendBtn, otherBtn])]);
+
+    box.appendChild(h);
+    box.appendChild(lead);
+    box.appendChild(emailStep);
+    box.appendChild(codeStep);
+
+    var email = saved.email || '';
+    var resendTimer = null;
+    function showErr(p, res) { p.textContent = wordsFor(res); p.hidden = false; }
+    function startResendClock() {
+      resendBtn.disabled = true;
+      var left = 30;
+      resendBtn.textContent = 'Send a new code in ' + left + 's';
+      clearInterval(resendTimer);
+      resendTimer = setInterval(function () {
+        left -= 1;
+        if (left <= 0) { clearInterval(resendTimer); resendBtn.disabled = false; resendBtn.textContent = 'Send a new code'; }
+        else resendBtn.textContent = 'Send a new code in ' + left + 's';
+      }, 1000);
+    }
+    function send() {
+      emailErr.hidden = true;
+      var value = emailIn.value.trim().toLowerCase();
+      if (!EMAIL.test(value)) { emailErr.textContent = 'Please enter a valid email.'; emailErr.hidden = false; emailIn.focus(); return; }
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Sending';
+      resendBtn.disabled = true;
+      API.count('code_sent');
+      // siteKey: the key, or a function that answers it (/visit/ reads it from the server).
+      Promise.resolve(typeof opts.siteKey === 'function' ? opts.siteKey() : opts.siteKey).then(function (k) { return turnstileToken(k, 'signin'); }, function () { return null; }).then(function (t) { return API.sendCode(value, t); }).then(function (res) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send my code';
+        if (!res.ok) { resendBtn.disabled = codeStep.hidden; showErr(codeStep.hidden ? emailErr : codeErr, res); return; }
+        email = value;
+        if (opts.onChange) opts.onChange(email, 'code');
+        // The same answer for every email (section 7): it never says whether an account exists.
+        codeHelp.textContent = 'We sent a code to ' + email + '. It works for 10 minutes. Check your inbox, then come back here.';
+        emailStep.hidden = true;
+        lead.hidden = true;
+        codeStep.hidden = false;
+        codeIn.value = '';
+        startResendClock();
+        codeIn.focus();
+      });
+    }
+    function verify() {
+      codeErr.hidden = true;
+      var code = codeIn.value.replace(/\D/g, '');
+      if (code.length !== 6) { codeErr.textContent = 'Please enter the 6 digits from the email.'; codeErr.hidden = false; codeIn.focus(); return; }
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Checking';
+      API.verifyCode(email, code).then(function (res) {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = 'Continue';
+        if (!res.ok || !res.data || !res.data.session) { showErr(codeErr, res); codeIn.select(); return; }
+        API.count('code_entered');
+        var s = res.data.session;
+        s.email = email;
+        setSession(s);
+        writeJson('session', FRESH_KEY, freshId(session));
+        clearInterval(resendTimer);
+        opts.onSignedIn({ email: email, newAccount: !!(res.data.new_account || s.needs_details) });
+      });
+    }
+    sendBtn.addEventListener('click', send);
+    emailIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    emailIn.addEventListener('input', function () { if (opts.onChange) opts.onChange(emailIn.value.trim(), 'email'); });
+    verifyBtn.addEventListener('click', verify);
+    // A pasted or offered code is used at once.
+    codeIn.addEventListener('input', function () {
+      var digits = codeIn.value.replace(/\D/g, '').slice(0, 6);
+      if (digits !== codeIn.value) codeIn.value = digits;
+      if (digits.length === 6) verify();
+    });
+    codeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); verify(); } });
+    resendBtn.addEventListener('click', send);
+    otherBtn.addEventListener('click', function () {
+      codeStep.hidden = true;
+      emailStep.hidden = false;
+      lead.hidden = false;
+      clearInterval(resendTimer);
+      if (opts.onChange) opts.onChange(emailIn.value.trim(), 'email');
+      emailIn.focus();
+    });
+    // Back after a reload while waiting for the code (Instagram's browser
+    // may reload the page when the client switches to Mail).
+    if (saved.stage === 'code' && saved.email) {
+      email = saved.email;
+      codeHelp.textContent = 'We sent a code to ' + email + '. It works for 10 minutes. Check your inbox, then come back here.';
+      emailStep.hidden = true;
+      lead.hidden = true;
+      codeStep.hidden = false;
+      resendBtn.disabled = false;
+    }
+    return { focus: function () { (codeStep.hidden ? emailIn : codeIn).focus(); } };
+  }
+
+  // A brand new account: first name, last name, state and the 18+ box,
+  // shown only after a correct code (section 2, step 3).
+  // The Terms date a booking and a new account record: the server's, else the app's as built in.
+  var termsVersion = C.LEGAL_LAST_UPDATED;
+  function setTerms(ctx) { if (ctx && typeof ctx.terms_version === 'string' && ctx.terms_version) termsVersion = ctx.terms_version; }
+  function newClientCard(container, onDone) {
+    var box = clear(container);
+    var first = el('input', { id: 'bk-first', class: 'bk-input', autocomplete: 'given-name', required: true });
+    var last = el('input', { id: 'bk-last', class: 'bk-input', autocomplete: 'family-name', required: true });
+    var state = el('select', { id: 'bk-state', class: 'bk-input', autocomplete: 'address-level1', required: true }, [el('option', { value: '', text: 'Choose your state' })]);
+    C.US_STATES.forEach(function (s) { state.appendChild(el('option', { value: s[0], text: s[1] })); });
+    var age = el('input', { id: 'bk-age', type: 'checkbox', class: 'bk-check-input' });
+    var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+    var btn = el('button', { type: 'button', class: 'btn btn--gold btn--block', text: 'Continue' });
+    box.appendChild(el('h2', { class: 'bk-h', text: 'Welcome to BookNStyle' }));
+    box.appendChild(el('p', { class: 'bk-note', text: C.NEW_ACCOUNT_NOTE }));
+    box.appendChild(el('div', { class: 'bk-row2' }, [
+      el('div', {}, [el('label', { class: 'bk-label', for: 'bk-first', text: 'First name' }), first]),
+      el('div', {}, [el('label', { class: 'bk-label', for: 'bk-last', text: 'Last name' }), last])
+    ]));
+    box.appendChild(el('label', { class: 'bk-label', for: 'bk-state', text: 'State you live in' }));
+    box.appendChild(state);
+    box.appendChild(el('label', { class: 'bk-check', for: 'bk-age' }, [age, el('span', {}, [el('strong', { text: C.AGE_LABEL }), el('span', { class: 'bk-help', text: C.AGE_HELPER })])]));
+    box.appendChild(err);
+    box.appendChild(btn);
+    btn.addEventListener('click', function () {
+      err.hidden = true;
+      if (!first.value.trim() || !last.value.trim()) { err.textContent = 'Please enter your first and last name.'; err.hidden = false; return; }
+      if (!state.value) { err.textContent = 'Please choose your state.'; err.hidden = false; state.focus(); return; }
+      if (!age.checked) { err.textContent = C.AGE_MISSING; err.hidden = false; age.focus(); return; }
+      btn.disabled = true;
+      btn.textContent = 'Saving';
+      API.saveProfile({ first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: true, terms_version: termsVersion }).then(function (res) {
+        btn.disabled = false;
+        btn.textContent = 'Continue';
+        if (!res.ok) { err.textContent = wordsFor(res); err.hidden = false; return; }
+        onDone();
+      });
+    });
+    first.focus();
+  }
+
+  // ---------------------------------------------------------------------
+  // The card field and saved cards
+  // ---------------------------------------------------------------------
+  var STRIPE_APPEARANCE = {
+    theme: 'night',
+    variables: {
+      colorPrimary: '#DFB990', colorBackground: '#0f1120', colorText: '#F5F4EE', colorDanger: '#F2A7A0',
+      fontFamily: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSizeBase: '16px',
+      borderRadius: '14px', spacingUnit: '4px'
+    },
+    rules: { '.Input': { border: '1px solid rgba(245, 244, 238, .14)', boxShadow: 'none' }, '.Input:focus': { border: '1px solid #DFB990' } }
+  };
+  // Typed cards only (section 5, layer 1): never Apple Pay, Google Pay or Link.
+  var CARD_ELEMENT_OPTIONS = { layout: 'tabs', wallets: { applePay: 'never', googlePay: 'never' }, terms: { card: 'never' } };
+
+  // plan: what the server will do with the card (web-booking-pay, checkoutPlan):
+  //   { mode: 'payment', amount } for the booking fee now (the card saved with it),
+  //   { mode: 'setup' } for a card saved only (a deposit booking, a credit that
+  //   covers the fee, a new card for a booking).
+  // The card field's mode matches it, so Stripe's confirmation token fits the
+  // payment or setup our server confirms with it.
+  function elementsOptions(plan) {
+    var opts = { mode: plan.mode === 'payment' ? 'payment' : 'setup', currency: 'usd', paymentMethodTypes: ['card'], appearance: STRIPE_APPEARANCE, fonts: [] };
+    if (opts.mode === 'payment') {
+      opts.amount = Math.max(1, Math.round(Number(plan.amount) || 0));
+      opts.setupFutureUsage = 'off_session';
+    }
+    return opts;
+  }
+  function cardField(container, ctx, plan) {
+    return stripeReady().then(function (Stripe) {
+      if (!Stripe || !ctx.stripe_publishable_key) throw new Error('stripe');
+      var stripe = stripeFor(ctx.stripe_publishable_key, null);
+      var elements = stripe.elements(elementsOptions(plan));
+      var element = elements.create('payment', CARD_ELEMENT_OPTIONS);
+      var complete = false;
+      element.on('change', function (e) { complete = !!(e && e.complete); });
+      element.mount(container);
+      return {
+        stripe: stripe,
+        elements: elements,
+        element: element,
+        plan: plan,
+        complete: function () { return complete; },
+        token: function () {
+          return elements.submit().then(function (r) {
+            if (r && r.error) return { error: r.error };
+            return stripe.createConfirmationToken({ elements: elements, params: { return_url: location.origin + '/pay-return/' } });
+          });
+        },
+        destroy: function () { try { element.destroy(); } catch (e) { /* gone */ } }
+      };
+    });
+  }
+
+  // Kept for /pay-return/ and a reload: which booking is being paid, and how.
+  function rememberPaying(info) { writeJson('session', PAYING_KEY, info ? Object.assign({ at: Date.now() }, info) : null); }
+
+  // After a payment step: the bank's check (3-D Secure) as often as the
+  // server asks (up to BANK_CHECK_ROUNDS), each followed by the server's own
+  // step, and "processing" asked again (up to PROCESSING_POLLS). A deposit's
+  // check runs on the seller's account. The answer is the server's, never a
+  // guess from Stripe.js:
+  //   { status: 'confirmed' | 'saved' | 'processing' | 'declined' | 'closed', code }
+  //   { status: 'error', code, definite }  (definite: a plain no before any charge)
+  //   { status: 'unknown' }                 (the page gave up asking; the server finishes it)
+  // opts.resume: the server step after a check (default: the booking's 'resume').
+  function finishPayment(ctx, appointmentId, first, opts) {
+    opts = opts || {};
+    var resume = opts.resume || API.confirm;
+    var res = first;
+    var checks = 0;
+    var polls = 0;
+    var lastCheckFailed = false;
+    function step() {
+      var d = res && res.data;
+      if (!res || !res.ok || !d) {
+        var code = codeOf(res);
+        return Promise.resolve({ status: 'error', code: code, definite: !!NO_CHARGE[code] });
+      }
+      var bankCheck = d.status === 'needs_bank_check' || d.status === 'requires_action';
+      if (bankCheck) {
+        // Asked again right after the client stopped the check: not finished,
+        // and not a plain no either (a deposit may be held), so the server's
+        // own release job has the last word.
+        if (lastCheckFailed) return Promise.resolve({ status: 'unknown', code: 'bank_check_cancelled' });
+        if (!d.client_secret || !ctx.stripe_publishable_key || checks >= BANK_CHECK_ROUNDS) return Promise.resolve({ status: 'unknown' });
+        checks += 1;
+        var after = function (r) {
+          lastCheckFailed = !!(r && r.error);
+          return resume(appointmentId).then(function (next) { res = next; return step(); });
+        };
+        // Stripe.js may not be on this page yet (/pay-return/).
+        return stripeReady().then(function () {
+          var s = stripeFor(ctx.stripe_publishable_key, d.stripe_account || null);
+          return s.handleNextAction({ clientSecret: d.client_secret });
+        }).then(after, function () { return after({ error: {} }); });
+      }
+      lastCheckFailed = false;
+      if (d.status === 'processing') {
+        if (polls >= PROCESSING_POLLS) return Promise.resolve({ status: 'processing' });
+        polls += 1;
+        return wait(1500).then(function () { return resume(appointmentId); }).then(function (next) { res = next; return step(); });
+      }
+      return Promise.resolve({ status: d.status, code: d.code || null });
+    }
+    return step();
+  }
+
+  // A payment step's answer, turned into what the page does next:
+  //   booked, settling (the money is still moving), fail (a plain no before any
+  //   charge: let the time go, say why), gone (the server closed it), checking
+  //   (nobody knows yet: hands off the time, offer to ask again).
+  function outcomeOf(ctx, id, out, asked) {
+    if (out.status === 'confirmed') return Promise.resolve({ kind: 'booked' });
+    if (out.status === 'processing') return Promise.resolve({ kind: 'settling' });
+    if (out.status === 'declined') return Promise.resolve({ kind: 'fail', code: out.code || 'declined' });
+    if (out.status === 'closed') return Promise.resolve({ kind: 'gone', code: out.code === 'expired_refunded' ? 'expired_refunded' : 'released' });
+    if (out.status === 'error' && out.definite) return Promise.resolve({ kind: 'fail', code: out.code });
+    // No answer, a server fault, or "already paid": where does it stand?
+    if (out.status === 'error' && !asked) return settleAgain(ctx, id);
+    return Promise.resolve({ kind: 'checking', code: out.code });
+  }
+  function settleAgain(ctx, id) {
+    return API.confirm(id).then(function (r) { return finishPayment(ctx, id, r); }).then(function (o2) { return outcomeOf(ctx, id, o2, true); });
+  }
+  // A plain no: the time goes. The server may find the booking paid after all
+  // (another tab, a bank that answered late): then its answer is the one that counts.
+  function letGo(id, r) {
+    return API.release(id).then(function (res) {
+      var d = (res && res.data) || {};
+      if (res && res.ok && d.status === 'confirmed') return { kind: 'booked' };
+      if (res && res.ok && d.status === 'processing') return { kind: 'settling' };
+      if (codeOf(res) === 'in_progress') return { kind: 'checking' };
+      return r;
+    }, function () { return r; });
+  }
+  // The service price hold of a booking just made or given a new card, with the
+  // bank's check while the client is still here (on the pro's account). Answers
+  // true only when the hold was refused, so the page can say what to do.
+  function holdNow(ctx, id) {
+    var rounds = 0;
+    function ask() {
+      return API.secureHold(id).then(function (res) {
+        var d = (res && res.ok && res.data) || {};
+        if (!d.client_secret || !ctx.stripe_publishable_key || rounds >= 2) return d.status === 'hold_failed';
+        rounds += 1;
+        // A bank that leaves this page comes back to /pay-return/, which finds the booking.
+        rememberPaying({ id: id, kind: 'booking', path: location.pathname, pk: ctx.stripe_publishable_key });
+        return stripeReady().then(function () {
+          return stripeFor(ctx.stripe_publishable_key, d.stripe_account || null).handleNextAction({ clientSecret: d.client_secret });
+        }).then(function (r) {
+          rememberPaying(null);
+          if (!r || !r.error) return ask();
+          return true; // stopped or refused: the server ends that hold
+        });
+      });
+    }
+    return ask().catch(function () { rememberPaying(null); return false; });
+  }
+  // Said on "You're booked" when that hold was refused.
+  function holdRefusedNote(id) {
+    return el('div', { class: 'bk-notice', role: 'status' }, [el('strong', { text: "Your booking is made, but your card couldn't be secured. " }), C.CARD_DECLINED.body + ' ',
+      el('a', { class: 'bk-link', href: '/visit/?b=' + encodeURIComponent(id), text: C.CARD_DECLINED.button })]);
+  }
+  // The card, the bot check, the web payment function, the bank's checks.
+  function payAndSettle(o) {
+    var paying = false;
+    return o.chooser.token().then(function (card) {
+      if (card.error) return { kind: 'fail', code: card.error.type === 'validation_error' ? 'card_incomplete' : 'declined' };
+      return turnstileToken(o.ctx.turnstile_site_key, 'pay').then(function (t) {
+        paying = true;
+        return API.pay(Object.assign({ appointment_id: o.id, turnstile_token: t, tax_line: true, sales_tax_cents_shown: o.taxCents || 0 }, card));
+      }).then(function (res) { return finishPayment(o.ctx, o.id, res); }).then(function (out) { return outcomeOf(o.ctx, o.id, out, false); });
+    }).catch(function () { return paying ? { kind: 'checking' } : { kind: 'fail', code: 'network' }; });
+  }
+  // The server has this booking and may have its payment: the button stays
+  // off, the words say so, and "Check again" asks. onSettled gets the answer.
+  function checkingNote(ctx, id, code, btn, errNode, onSettled) {
+    btn.disabled = true;
+    btn.textContent = 'Checking your payment';
+    errNode.textContent = words(code === 'bank_check_cancelled' ? 'bank_check_cancelled' : 'checking');
+    errNode.hidden = false;
+    var again = el('button', { type: 'button', class: 'bk-link bk-again', text: 'Check again' });
+    again.addEventListener('click', function () {
+      again.disabled = true;
+      again.textContent = 'Checking';
+      settleAgain(ctx, id).then(function (r) {
+        again.disabled = false;
+        again.textContent = 'Check again';
+        if (r.kind === 'checking') return;
+        if (again.parentNode) again.parentNode.removeChild(again);
+        onSettled(r);
+      });
+    });
+    errNode.parentNode.insertBefore(again, errNode.nextSibling);
+  }
+
+  // ---------------------------------------------------------------------
+  // The card: typed cards saved in the app first, or a new card. A saved card
+  // is offered only to a sign-in made by code in this visit: a sign-in this
+  // browser kept from before (a shared phone, a salon tablet) confirms the
+  // email again first.
+  // o: { ctx, me, plan, onReverified }
+  // ---------------------------------------------------------------------
+  function cardChooser(o) {
+    var saved = (o.me && Array.isArray(o.me.saved_cards) ? o.me.saved_cards : []).filter(function (c) { return c && c.id && c.last4; });
+    var fresh = sessionIsFresh();
+    var cards = fresh ? saved : [];
+    var choice = cards.length ? cards[0].id : 'new';
+    var field = null;
+    var mounted = false;
+    var gone = false;
+    var node = el('div', {}, [el('h3', { class: 'bk-h3', text: 'Card' })]);
+    if (!fresh && saved.length) {
+      var confirmBox = el('div', { class: 'bk-reverify' }, [el('p', { class: 'bk-help', text: 'To use a card saved to your account, confirm your email with a new code first.' })]);
+      confirmBox.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Use a saved card', on: { click: function () {
+        signInCard({ container: confirmBox, heading: "Confirm it's you", siteKey: o.ctx.turnstile_site_key, saved: { email: session && session.email }, onSignedIn: o.onReverified });
+      } } }));
+      node.appendChild(confirmBox);
+    }
+    var fieldBox = el('div', { id: 'bk-card-field', class: 'bk-card-field', hidden: choice !== 'new' });
+    var fieldPh = el('div', { class: 'ph bk-ph-field', 'aria-hidden': 'true' });
+    fieldBox.appendChild(fieldPh);
+    function mount() {
+      if (mounted) return;
+      mounted = true;
+      cardField(fieldBox, o.ctx, o.plan).then(function (card) {
+        if (fieldPh.parentNode) fieldPh.parentNode.removeChild(fieldPh);
+        // Drawn again meanwhile (the amounts changed): this one is not used.
+        if (gone) { card.destroy(); return; }
+        field = card;
+      }, function () {
+        mounted = false;
+        clear(fieldBox);
+        fieldBox.appendChild(el('p', { class: 'bk-err', role: 'alert', text: "We couldn't load the card form. Check your connection." }));
+        fieldBox.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { clear(fieldBox).appendChild(fieldPh); mount(); } } }));
+      });
+    }
+    if (cards.length) {
+      var radios = el('div', { class: 'bk-cards', role: 'radiogroup', 'aria-label': 'Card' });
+      var radio = function (value, label) {
+        var id = 'bk-card-' + value.replace(/[^A-Za-z0-9_-]/g, '');
+        var input = el('input', { type: 'radio', name: 'bk-card', id: id, value: value, checked: choice === value, class: 'bk-check-input' });
+        input.addEventListener('change', function () { choice = value; fieldBox.hidden = value !== 'new'; if (value === 'new') mount(); });
+        radios.appendChild(el('label', { class: 'bk-radio', for: id }, [input, el('span', { text: label })]));
+      };
+      cards.forEach(function (c) { radio(c.id, cardName(c.brand, c.last4)); });
+      radio('new', 'A new card');
+      node.appendChild(radios);
+    }
+    node.appendChild(fieldBox);
+    if (choice === 'new') mount();
+    return {
+      node: node,
+      ready: function () { return choice !== 'new' || !!(field && field.complete()); },
+      // { saved_card } or { confirmation_token } for the payment function, or { error }.
+      token: function () {
+        if (choice !== 'new') return Promise.resolve({ saved_card: choice });
+        return field.token().then(function (r) {
+          return r && r.confirmationToken ? { confirmation_token: r.confirmationToken.id } : { error: (r && r.error) || {} };
+        });
+      },
+      destroy: function () { gone = true; if (field) { field.destroy(); field = null; } }
+    };
+  }
+  function cardName(brand, last4) { return (brand ? brand.charAt(0).toUpperCase() + brand.slice(1) : 'Card') + ' ending in ' + last4; }
+
+  // ---------------------------------------------------------------------
+  // The money, itemized, in the app's own order and words
+  // (app/book/[stylistId].tsx Summary, lib/checkoutCopy.ts). Shown amounts
+  // only: the server decides every amount and checks them before any charge.
+  // o: { mode, priceCents, taxCents, taxLabel, depositNow, restHeld, fee,
+  //      credit, feeNow, today, allIn, who, note }
+  // ---------------------------------------------------------------------
+  function moneyBox(o) {
+    var box = el('div');
+    var fee = C.formatUsd(o.fee);
+    function table(cls) { var t = el('dl', { class: 'bk-money' + (cls || '') }); box.appendChild(t); return t; }
+    function row(t, label, value, cls) { t.appendChild(el('dt', { class: cls || '' }, [label])); t.appendChild(el('dd', { class: cls || '', text: value })); }
+    if (o.allIn) {
+      row(table(), 'Total', money(o.priceCents + o.taxCents + o.feeNow), 'bk-grand');
+      box.appendChild(el('p', { class: 'bk-help', text: C.allInFeeNote({ fee: fee, creditCoversFee: o.credit }) }));
+    }
+    var t = table();
+    row(t, o.mode === 'cash' ? 'Service price (cash to pro)' : 'Service price', money(o.priceCents));
+    if (o.taxCents > 0) row(t, o.taxLabel, money(o.taxCents));
+    if (o.depositNow > 0) {
+      row(t, 'Deposit (card today)', money(o.depositNow));
+      var rest = Math.max(0, o.priceCents - o.depositNow) + o.taxCents;
+      if (rest > 0) row(t, o.restHeld ? 'Remaining (held on your card)' : 'Remaining (in person)', money(rest));
+    }
+    var info = el('p', { id: 'bk-fee-info', class: 'bk-help bk-fee-info', text: C.BOOKING_FEE_INFO.body, hidden: true });
+    var i = el('button', { type: 'button', class: 'bk-i', 'aria-label': C.BOOKING_FEE_INFO.buttonLabel, 'aria-expanded': 'false', 'aria-controls': 'bk-fee-info', text: 'i' });
+    i.addEventListener('click', function () { info.hidden = !info.hidden; i.setAttribute('aria-expanded', info.hidden ? 'false' : 'true'); });
+    row(t, el('span', { class: 'bk-fee-label' }, [o.credit ? 'Booking fee' : 'Booking fee (card today)', i]), o.credit ? 'Covered by credit' : money(o.fee));
+    row(t, 'Charged today', money(o.today), 'bk-total');
+    box.appendChild(info);
+    if (o.note) box.appendChild(el('p', { class: 'bk-help', text: o.note }));
+    if (o.taxCents > 0) box.appendChild(el('p', { class: 'bk-help', text: C.taxCollectedByLine(o.who) }));
+    return box;
+  }
+  // How the client pays a pro who takes card and cash (225).
+  function payChoice(name, chosen, onPick) {
+    var g = el('div', { class: 'bk-cards', role: 'radiogroup', 'aria-label': 'How you pay ' + name }, [el('h3', { class: 'bk-h3', text: 'How you pay ' + name })]);
+    [['card', 'Card'], ['in_person', 'In person']].forEach(function (c) {
+      var i = el('input', { type: 'radio', name: 'bk-pay', id: 'bk-pay-' + c[0], checked: c[0] === chosen, class: 'bk-check-input' });
+      i.addEventListener('change', function () { onPick(c[0]); });
+      g.appendChild(el('label', { class: 'bk-radio', for: 'bk-pay-' + c[0] }, [i, el('span', { text: c[1] })]));
+    });
+    return g;
+  }
+  // The policy as the server says it, its lines, then the booking fee's own
+  // line (display only, as in the app). draw(ack) changes the words in place.
+  function policyBox(title, ack, fee, credit) {
+    var text = el('p', { class: 'bk-policy-text' });
+    var lines = el('div', { class: 'bk-lines' });
+    var node = el('div', { class: 'bk-policy' }, [el('h3', { class: 'bk-h3', text: title }), text, lines]);
+    function draw(a) {
+      text.textContent = typeof a.policy_text_shown === 'string' ? a.policy_text_shown : '';
+      clear(lines);
+      C.withBookingFeeRow(Array.isArray(a.lines) ? a.lines : [], C.bookingFeePolicyRow({ fee: C.formatUsd(fee), creditCoversFee: credit }))
+        .forEach(function (l) { lines.appendChild(el('p', { class: 'bk-line' }, [el('strong', { text: l.label + '. ' }), l.text])); });
+    }
+    draw(ack);
+    return { node: node, draw: draw };
+  }
+  // The checkbox label with "BookNStyle Terms" as a link, the words unchanged.
+  var TERMS_WORDS = 'BookNStyle Terms';
+  function labelWithTerms(node, text) {
+    clear(node);
+    var at = String(text).lastIndexOf(TERMS_WORDS);
+    if (at < 0) { node.textContent = text; return node; }
+    node.appendChild(document.createTextNode(text.slice(0, at)));
+    node.appendChild(el('a', { href: 'https://legal.booknstyle.com/terms/', target: '_blank', rel: 'noopener', text: TERMS_WORDS }));
+    node.appendChild(document.createTextNode(text.slice(at + TERMS_WORDS.length)));
+    return node;
+  }
+  // "Get the app", quietly, under words that say this one is booked there.
+  function appLine() {
+    var link = storeLink('service');
+    return link ? el('a', { class: 'bk-link bk-applink', href: link, rel: 'noopener', text: 'Get the app' }) : null;
+  }
+
+  // ---------------------------------------------------------------------
+  // A booking's own facts, on "You're booked" and on "Your booking"
+  // (/visit/): web-booking-read 'booking'. The place is whatever the server
+  // returned (it applies the app's address privacy rule), never more.
+  // ---------------------------------------------------------------------
+  function bookingWhen(b) {
+    var z = b.time_zone || 'America/New_York';
+    return keepTime(C.formatInZone(new Date(b.start_at), { weekday: 'long', month: 'long', day: 'numeric' }, z) + ' at ' + C.formatInZone(new Date(b.start_at), { hour: 'numeric', minute: '2-digit' }, z));
+  }
+  function bookingBox(b) {
+    var box = el('div', { class: 'bk-box' });
+    var dl = el('dl', { class: 'bk-sum' });
+    function row(label, value, sub) { if (!value) return; dl.appendChild(el('dt', { text: label })); dl.appendChild(el('dd', {}, [value, sub ? el('span', { class: 'bk-help', text: sub }) : null])); }
+    row(b.shop_name ? 'With' : 'Pro', b.shop_name ? (b.pro_name ? b.pro_name + ' at ' + b.shop_name : b.shop_name) : b.pro_name);
+    row('Service', b.service_name);
+    row('When', bookingWhen(b), C.zoneNote(b.time_zone));
+    row('Where', b.address, b.address_hidden && b.status === 'pending' ? 'The full address shows once you book.' : null);
+    box.appendChild(dl);
+    var tax = Number(b.sales_tax_cents) || 0;
+    if (typeof b.price_cents === 'number') {
+      var mt = el('dl', { class: 'bk-money' });
+      var mrow = function (label, value, cls) { mt.appendChild(el('dt', { class: cls || '', text: label })); mt.appendChild(el('dd', { class: cls || '', text: value })); };
+      mrow('Service price', money(b.price_cents));
+      if (tax > 0) mrow(b.sales_tax_label || 'Sales tax', money(tax));
+      if (b.deposit_cents > 0) mrow('Deposit paid', money(b.deposit_cents));
+      if (typeof b.fee_cents === 'number') mrow('Booking fee', b.credit_used ? 'Covered by credit' : money(b.fee_cents));
+      box.appendChild(mt);
+      // How the price is paid, in the server's words for this booking now.
+      if (b.pay_line) box.appendChild(el('p', { class: 'bk-help', text: b.pay_line }));
+      if (b.card_last4) box.appendChild(el('p', { class: 'bk-help', text: cardName(b.card_brand, b.card_last4) }));
+    }
+    return box;
+  }
+  function calendarLink(b) {
+    var start = new Date(b.start_at);
+    var end = new Date(b.end_at || start.getTime() + 3600000);
+    function ics(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+    function esc(s) { return String(s || '').replace(/[\\;,]/g, function (c) { return '\\' + c; }).replace(/\r?\n/g, '\\n'); }
+    var text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BookNStyle//Web booking//EN', 'BEGIN:VEVENT',
+      'UID:' + b.id + '@booknstyle.com', 'DTSTAMP:' + ics(new Date()), 'DTSTART:' + ics(start), 'DTEND:' + ics(end),
+      'SUMMARY:' + esc((b.service_name || 'Appointment') + ' with ' + (b.pro_name || b.shop_name || 'your pro')), 'LOCATION:' + esc(b.address || b.area || ''),
+      'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    var a = el('a', { class: 'btn btn--ghost btn--block bk-cal', download: 'booknstyle-booking.ics', text: 'Add to calendar' });
+    // Instagram's and TikTok's browsers can't save a file: Google's calendar page there.
+    if (/Instagram|FBAN|FBAV|TikTok|musical_ly|Bytedance|Snapchat/i.test(navigator.userAgent || '')) {
+      a.removeAttribute('download');
+      a.href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent((b.service_name || 'Appointment') + ' with ' + (b.pro_name || b.shop_name || 'your pro')) +
+        '&dates=' + ics(start) + '/' + ics(end) + '&location=' + encodeURIComponent(b.address || b.area || '');
+      a.rel = 'noopener';
+      return a;
+    }
+    try { a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' })); } catch (e) { a.hidden = true; }
+    return a;
+  }
+
+  // ---------------------------------------------------------------------
+  // The "Get the app" card (decision 21, and the owner's Dec 5 2026 "pull
+  // into the app" items 2 and 3): the logo in its glass pill, the card's
+  // words, the email to sign in with, and what only the app does. Used on
+  // "You're booked" and on "Your booking" (/visit/); always below the
+  // booking's own details and actions, never in front of them.
+  // ---------------------------------------------------------------------
+  // Where "Get the app" goes. The link page knows the pro (BNSStore.appLink,
+  // section 4.2). Elsewhere (/visit/): /get/ on a phone (the App Store or
+  // Google Play for that phone) and /book/app on a computer (it points to
+  // both stores). Never the same page's own link, which no app opens.
+  function storeLink(where) {
+    if (window.BNSStore && window.BNSStore.appLink) return window.BNSStore.appLink(where) || '';
+    var ua = navigator.userAgent || '';
+    var phone = /android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    return phone ? '/get/' : '/book/app';
+  }
+  function appCard(opts) {
+    var w = C.BOOKED_APP_CARD;
+    var link = storeLink(opts.where || 'booked');
+    var pill = el('div', { class: 'bk-pill' }, [el('img', { src: '/img/mark.png', alt: '' }), el('span', { text: 'BookNStyle' })]);
+    var kids = [
+      el('div', { class: 'bk-pill-wrap', 'aria-hidden': 'true' }, [pill]),
+      el('h2', { class: 'bk-app-h' }, [w.headlineBefore, el('em', { text: w.headlineItalic }), w.headlineAfter]),
+      el('p', { class: 'bk-help', text: w.line })
+    ];
+    // "This email", shown: the one the booking is under (item 2).
+    if (opts.email) kids.push(el('p', { class: 'bk-app-email', text: opts.email }));
+    var list = el('ul', { class: 'bk-perks', 'aria-labelledby': 'bk-perks-h' });
+    C.appBenefits(new Date()).forEach(function (t) { list.appendChild(el('li', { text: t })); });
+    kids.push(el('p', { class: 'bk-perks-h', id: 'bk-perks-h', text: C.APP_BENEFITS_TITLE }));
+    kids.push(list);
+    // On a computer the link page's store badges sit right under this card
+    // (no link here): no second button that only scrolls to them.
+    if (link) kids.push(el('a', { class: 'btn btn--gold btn--block', href: link, rel: 'noopener', text: w.button }));
+    return el('aside', { class: 'bk-app', 'aria-label': 'Get the app' }, kids);
+  }
+
+  // Intake forms on the "You're booked" screen (decision 16), with the
+  // health-data OK first, the same as the app (085).
+  function intakeForms(view, b, state) {
+    // A form to sign is the app's (appOnlyForms).
+    var here = (b.intake_forms || []).filter(function (x) { return !x.sign_in_app; });
+    if (!here.length) return;
+    var wrap = el('section', { class: 'bk-box bk-intake', 'aria-label': 'Pre-appointment forms' }, [
+      el('h2', { class: 'bk-h', text: 'Pre-appointment forms' }),
+      el('p', { class: 'bk-help', text: (b.pro_name || 'Your pro') + ' asks you to answer a few questions before your visit.' })
+    ]);
+    view.appendChild(wrap);
+    var ids = here.map(function (x) { return x.id; });
+    C.db.from('intake_forms').select('id, title, instructions, questions').in('id', ids).then(function (r) {
+      if (r.error || !r.data) { wrap.appendChild(el('p', { class: 'bk-help', text: 'You can fill these in later on this page or in the app.' })); return; }
+      r.data.forEach(function (form) {
+        var done = here.filter(function (x) { return x.id === form.id && x.submitted; }).length > 0;
+        // Once the visit is over (or cancelled) a form never answered goes.
+        if (!done && C.intakeState(b, false) === 'over') return;
+        wrap.appendChild(intakeForm(form, b, done, state));
+      });
+    });
+  }
+  function intakeForm(form, b, done, state) {
+    var box = el('form', { class: 'bk-form', novalidate: true });
+    box.appendChild(el('h3', { class: 'bk-h3', text: form.title }));
+    if (form.instructions) box.appendChild(el('p', { class: 'bk-help', text: form.instructions }));
+    if (done) { box.appendChild(el('p', { class: 'bk-ok', text: 'Answers sent. Thank you.' })); return box; }
+    var answers = {};
+    (form.questions || []).forEach(function (q, i) {
+      var id = 'q-' + form.id.slice(0, 8) + '-' + i;
+      var label = el('label', { class: 'bk-label', for: id, text: q.text + (q.required ? '' : ' (optional)') });
+      if (q.type === 'yes_no') {
+        var g = el('div', { class: 'bk-cards', role: 'radiogroup', 'aria-label': q.text }, [el('p', { class: 'bk-label', text: q.text })]);
+        ['Yes', 'No'].forEach(function (v) {
+          var r = el('input', { type: 'radio', name: id, id: id + v, class: 'bk-check-input' });
+          r.addEventListener('change', function () { answers[q.id] = v === 'Yes'; });
+          g.appendChild(el('label', { class: 'bk-radio', for: id + v }, [r, el('span', { text: v })]));
+        });
+        box.appendChild(g);
+      } else if (q.type === 'multi_choice') {
+        var g2 = el('div', { class: 'bk-cards', role: 'group', 'aria-label': q.text }, [el('p', { class: 'bk-label', text: q.text })]);
+        C.choiceOptions(q).forEach(function (o, k) {
+          var c = el('input', { type: 'checkbox', id: id + '-' + k, class: 'bk-check-input' });
+          c.addEventListener('change', function () {
+            var cur = Array.isArray(answers[q.id]) ? answers[q.id] : [];
+            answers[q.id] = c.checked ? cur.concat([o]) : cur.filter(function (x) { return x !== o; });
+          });
+          g2.appendChild(el('label', { class: 'bk-radio', for: id + '-' + k }, [c, el('span', { text: o })]));
+        });
+        box.appendChild(g2);
+      } else {
+        var input = el(q.type === 'long_text' ? 'textarea' : 'input', { id: id, class: 'bk-input', rows: q.type === 'long_text' ? '3' : null, maxlength: '2000' });
+        input.addEventListener('input', function () { answers[q.id] = input.value; });
+        box.appendChild(label);
+        box.appendChild(input);
+      }
+    });
+    var proName = b.pro_name || 'this pro';
+    var ok = el('input', { type: 'checkbox', id: 'hc-' + form.id.slice(0, 8), class: 'bk-check-input' });
+    box.appendChild(el('h4', { class: 'bk-h4', text: C.HEALTH_CONSENT_TITLE }));
+    box.appendChild(el('label', { class: 'bk-check', for: 'hc-' + form.id.slice(0, 8) }, [ok, el('span', { text: C.healthConsentText(proName) })]));
+    box.appendChild(el('p', { class: 'bk-help', text: C.CONSENT_TAKE_BACK_LINE }));
+    var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+    var send = el('button', { type: 'submit', class: 'btn btn--gold btn--block', text: 'Send answers' });
+    box.appendChild(err);
+    box.appendChild(send);
+    box.addEventListener('submit', function (e) {
+      e.preventDefault();
+      err.hidden = true;
+      var problem = C.validateAnswers(form.questions || [], answers);
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      if (!ok.checked) { err.textContent = 'Please check the box to agree before you send your answers.'; err.hidden = false; return; }
+      send.disabled = true;
+      send.textContent = 'Sending';
+      var uid = session && session.user_id;
+      var body = [{ user_id: uid, kind: 'health_data', granted: true, consent_version: C.PRIVACY_CONSENT_VERSION, state_code: state || null, recipient_id: b.stylist_id, wording: C.healthConsentText(proName).slice(0, 1000) }];
+      restInsert('privacy_consents', body).then(function (r1) {
+        if (!r1.ok) throw new Error('consent');
+        return restInsert('intake_form_responses', [{ form_id: form.id, customer_id: uid, appointment_id: b.id, answers: answers, client_state: state || null }]);
+      }).then(function (r2) {
+        if (!r2.ok) throw r2;
+        clear(box);
+        box.appendChild(el('h3', { class: 'bk-h3', text: form.title }));
+        box.appendChild(el('p', { class: 'bk-ok', role: 'status', text: 'Answers sent. Thank you. Your pro will read them before your appointment.' }));
+      }).catch(function (e) {
+        send.disabled = false;
+        send.textContent = 'Send answers';
+        err.textContent = e && e.data ? wordsFor(e) : words('generic');
+        err.hidden = false;
+      });
+    });
+    return box;
+  }
+  function restInsert(table, rows) {
+    return refreshIfNeeded().then(function (s) {
+      if (!s) return { ok: false };
+      return fetch(SUPABASE_URL + '/rest/v1/' + table, {
+        method: 'POST',
+        headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(rows)
+      }).then(function (r) { 
+        return r.ok ? { ok: true } : r.json().catch(function () { return null; }).then(function (d) { return { ok: false, status: r.status, data: d }; });
+      }, function () { return { ok: false }; });
+    });
+  }
+
+  // "You're booked", and "Your booking" shares it: the facts, the calendar,
+  // the policy agreed to, the way back to this booking, the pro's forms, and
+  // the app below everything.
+  function agreedPolicy(b) {
+    var text = b.policy_text || '';
+    var lines = Array.isArray(b.policy_lines) ? b.policy_lines : [];
+    if (!text && !lines.length) return null;
+    var body = el('div', { class: 'bk-lines' }, [text ? el('p', { class: 'bk-policy-text', text: text }) : null]);
+    lines.forEach(function (l) { if (l && l.text) body.appendChild(el('p', { class: 'bk-line' }, [l.label ? el('strong', { text: l.label + '. ' }) : null, l.text])); });
+    return el('details', { class: 'bk-box bk-agreed' }, [el('summary', { text: b.shop_name ? 'Shop policy' : 'Policies you agreed to' }), body]);
+  }
+  function confirmation(view, b, id, state) {
+    var mail = (session && session.email) || 'your email';
+    if (b) {
+      var box = bookingBox(b);
+      view.appendChild(box);
+      box.appendChild(calendarLink(b));
+      box.appendChild(el('p', { class: 'bk-help center', text: 'A confirmation is on its way to ' + mail + '.' }));
+      var pol = agreedPolicy(b);
+      if (pol) view.appendChild(pol);
+    } else view.appendChild(el('div', { class: 'bk-box' }, [el('p', { class: 'bk-lead', text: 'Your booking is saved. Your confirmation email to ' + mail + ' has every detail.' })]));
+    view.appendChild(el('a', { class: 'btn btn--ghost btn--block bk-seeit', href: '/visit/?b=' + encodeURIComponent(id), text: 'View or change this booking' }));
+    if (b) intakeForms(view, b, state);
+    if (b) appOnlyForms(view, b);
+    if (b && b.arrival_note) view.appendChild(el('p', { class: 'bk-note', text: b.arrival_note }));
+    view.appendChild(appCard({ where: 'booked', email: (session && session.email) || '' }));
+  }
+  // Forms to sign stay in the app (the signature pad): said, never lost.
+  function appOnlyForms(view, b) {
+    if (!(b.intake_forms || []).some(function (x) { return x.sign_in_app && !x.submitted; })) return;
+    var link = appLine();
+    view.appendChild(el('div', { class: 'bk-box' }, [el('h2', { class: 'bk-h', text: 'A form to sign' }), el('p', { class: 'bk-help', text: (b.pro_name || 'Your pro') + ' has a form for you to sign before your visit. You can sign it in the app.' }), link]));
+  }
+
+  // ---------------------------------------------------------------------
+  // Shared with /visit/
+  // ---------------------------------------------------------------------
+  var shared = {
+    el: el, clear: clear, money: money, words: words, codeOf: codeOf, API: API, reveal: reveal, appCard: appCard,
+    signInCard: signInCard, newClientCard: newClientCard, cardField: cardField, finishPayment: finishPayment,
+    session: function () { return session; }, setSession: setSession, refresh: refreshIfNeeded,
+    signOut: signOut, whoLine: whoLine, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying,
+    PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
+    readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
+    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, checkingNote: checkingNote,
+    bookingBox: bookingBox, bookingWhen: bookingWhen, calendarLink: calendarLink, agreedPolicy: agreedPolicy, confirmation: confirmation,
+    keepTime: keepTime, intakeForms: intakeForms, appOnlyForms: appOnlyForms, appLine: appLine, IN_THE_APP: IN_THE_APP, NO_CHARGE: NO_CHARGE
+  };
+
+  // =====================================================================
+  // Booking on the link page
+  // =====================================================================
+  function start(page) {
+    API.handle = page.shopHandle || page.handle || '';
+    var B = {
+      page: page,           // what the page read: { kind, handle, card, display, shopPage, proHandle, linkedPro }
+      ctx: null,            // the web booking function's context answer
+      me: null,             // the signed-in client
+      svc: null,            // the chosen service
+      days: [],
+      dayIndex: 0,
+      daysShown: DAYS_SHOWN,
+      slot: null,           // { start: Date, label, pro?: AvailablePro }
+      ack: null,
+      serverWords: {},      // the server's words, by service id (web-booking-create 'words')
+      checkout: {},         // the server's amounts, by service id, after it summed differently
+      idPath: null,         // the ID photo, when the pro asks for one
+      ui: null,             // the review card's Book button, its error line and the box
+      card: null,           // the Stripe card field
+      block: null,          // { text, app }: why this client can't book now
+      place: null,          // the pro's place this booking is at
+      taxSetup: null,       // the pro's NYC sales tax (pro_sales_tax_setup), null for none
+      taxTold: {},          // the server's own tax for a choice, when it said another amount
+      choice: 'card',       // how the client pays a pro who takes card and cash (225)
+      timesNotice: null,    // why the client is back at the times
+      timer: null,
+      seed: C.newVisitSeed(),
+      order: null,
+      saved: readJson('session', CHECKOUT_KEY + ':' + location.pathname) || {},
+      places: []
+    };
+    // What to put back after a reload: the day, time and pro, once.
+    B.restore = B.saved.svc ? { svc: B.saved.svc, day: B.saved.day, slot: B.saved.slot, pro: B.saved.pro } : null;
+    var isShop = page.kind === 'shop';
+    var shopPage = page.shopPage || null;
+    var teamPro = isShop ? (page.linkedPro || null) : null;
+    var host = isShop ? document.getElementById('shop') : document.getElementById('pro');
+    var list = isShop ? document.getElementById('shop-menu') : document.getElementById('services');
+    var gold = isShop ? document.getElementById('shop-book') : document.getElementById('pro-book');
+
+    // The panel the steps after a time live in, right after the services.
+    var panel = el('section', { id: 'bk-panel', class: 'bk-panel', hidden: true, 'aria-label': 'Book' });
+    var detailsBox = el('div', { id: 'bk-details', class: 'bk-box', hidden: true });
+    var reviewBox = el('div', { id: 'bk-review', class: 'bk-box', hidden: true });
+    panel.appendChild(detailsBox);
+    panel.appendChild(reviewBox);
+    var anchor = isShop ? document.getElementById('shop-menu') : document.getElementById('services');
+    anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+
+    function remember() {
+      var keep = {
+        svc: B.svc ? B.svc.key : null,
+        day: B.days[B.dayIndex] ? B.days[B.dayIndex].key : null,
+        slot: B.slot ? B.slot.start.toISOString() : null,
+        pro: B.slot && B.slot.pro ? B.slot.pro.proId : null,
+        email: B.saved.email || null,
+        stage: B.saved.stage || null,
+        note: B.saved.note || null
+      };
+      B.saved = keep;
+      writeJson('session', CHECKOUT_KEY + ':' + location.pathname, keep);
+    }
+
+    // ---- Services the server would refuse never show ----------------------
+    // The app's rules (BNSCore webSkin.ts, with the app's own
+    // lib/skinServiceRulesCore.ts and lib/medicalServiceWords.ts): with the
+    // microneedling and RF facial rule not live (skin_service_rules can't be
+    // read, or is empty), 205's flat medical list; live, 211's lists plus each
+    // microneedling or RF facial service a booking would refuse today (on a
+    // pro page one no place takes or this page's place refuses, on a shop page
+    // a team offering no place takes and a menu item no one can then take;
+    // every one of them while the server's answer is missing). Read before
+    // the services are wired, so a hidden one can never be tapped, kept or
+    // put back after a reload. The page itself is already drawn: nothing waits
+    // on this but the tap that started booking.
+    B.hidden = {};     // service keys left out
+    B.hiddenNames = {}; // and their names (a pro's rows are matched by name)
+    B.rangeChanged = {}; // shop items some pros were left out of
+    function skinFilter(rules) {
+      if (!isShop) {
+        var all = B.ctx.services || [];
+        var needAnswer = rules && all.some(function (s) { return C.webIsSkinService(s); });
+        return (needAnswer ? C.loadWebSkinNotBookable(B.ctx.pro.id) : Promise.resolve(null)).then(function (answer) {
+          var hidden = C.webProHiddenIds(all, rules, answer, B.place ? B.place.id : null);
+          B.ctx.services = all.filter(function (s) {
+            if (!hidden.has(s.id)) return true;
+            B.hidden[s.id] = true;
+            B.hiddenNames[s.name] = true;
+            return false;
+          });
+        });
+      }
+      var ids = rules ? C.webShopSkinIds(shopPage) : [];
+      return (ids.length ? C.loadWebSkinClosedEverywhere(ids) : Promise.resolve(null)).then(function (closed) {
+        var before = shopPage.menu || [];
+        var after = C.webShopPage(shopPage, rules, closed);
+        var kept = {};
+        (after.menu || []).forEach(function (m) { kept[m.shop_service_id] = m; });
+        before.forEach(function (m) {
+          var k = kept[m.shop_service_id];
+          if (!k) { B.hidden[m.shop_service_id] = true; B.hiddenNames[m.name] = true; return; }
+          if (k.min_price_cents !== m.min_price_cents || k.max_price_cents !== m.max_price_cents) B.rangeChanged[m.shop_service_id] = true;
+        });
+        shopPage = after;
+        if (teamPro) teamPro = (after.team || []).filter(function (p) { return p.pro_id === teamPro.pro_id; })[0] || { pro_id: teamPro.pro_id, offerings: [] };
+      });
+    }
+
+    // ---- The services the client can tap --------------------------------
+    // A pro: the context's services, by position. A shop: the menu items
+    // (for a team pro's link, only theirs).
+    function serviceList() {
+      var out = [];
+      if (!isShop) {
+        (B.ctx.services || []).forEach(function (s) {
+          out.push({ key: s.id, id: s.id, name: s.name, duration: Number(s.duration_minutes) || 0, priceCents: Number(s.price_cents) || 0,
+            mode: s.payment_mode === 'cash' || (s.payment_mode === undefined && B.ctx.pro && B.ctx.pro.payment_mode === 'cash') ? 'cash' : Number(s.deposit_cents) > 0 ? 'deposit' : 'card',
+            depositCents: Number(s.deposit_cents) || 0, depositRefundable: !!s.deposit_refundable, inApp: inAppReason(s) });
+        });
+      } else {
+        (shopPage.menu || []).forEach(function (m) {
+          if (teamPro && !(teamPro.offerings || []).some(function (o) { return o.shop_service_id === m.shop_service_id; })) return;
+          out.push({ key: m.shop_service_id, shopServiceId: m.shop_service_id, name: m.name, duration: Number(m.duration_minutes) || 0,
+            minCents: m.min_price_cents, maxCents: m.max_price_cents, rangeChanged: !!B.rangeChanged[m.shop_service_id] });
+        });
+      }
+      return out;
+    }
+
+    // A service the page shows but the web can't book: why, in plain words.
+    // The server says so for each service (bookable false, `off` with its words).
+    function inAppReason(s) {
+      if (s.bookable !== false) return null;
+      var off = s.off || {};
+      return { text: off.message || 'Please book this service in the BookNStyle app.', app: !off.code || !!IN_THE_APP[off.code] };
+    }
+    // The rest of a pro's menu, drawn under the first three by the page's own
+    // row function (index.html showPro), so every row looks the same.
+    function drawRest() {
+      if (isShop || !page.addService || !list) return;
+      var have = {};
+      Array.prototype.forEach.call(list.children, function (li) {
+        var n = li.querySelector('.svc-name');
+        var nm = n && n.firstChild ? n.firstChild.textContent : '';
+        have[nm + '|' + li.getAttribute('data-cents')] = (have[nm + '|' + li.getAttribute('data-cents')] || 0) + 1;
+      });
+      (B.ctx.services || []).forEach(function (s) {
+        var k = s.name + '|' + (Number(s.price_cents) || 0);
+        if (have[k]) { have[k] -= 1; return; }
+        // Left out of the first view on purpose (medical and skin services).
+        if (s.bookable === false && s.off && s.off.code === 'service_in_app' && !s.needs_repro_ok) return;
+        page.addService(s).setAttribute('data-svc', s.id);
+      });
+      if (list.children.length) list.hidden = false;
+    }
+
+    function wireServices() {
+      var services = serviceList();
+      var rows = list ? list.children : [];
+      var byName = {};
+      services.forEach(function (s) { (byName[s.name] = byName[s.name] || []).push(s); });
+      for (var i = 0; i < rows.length; i++) {
+        (function (li) {
+          var nameNode = li.querySelector('.svc-name');
+          var nm = nameNode && nameNode.firstChild ? String(nameNode.firstChild.textContent) : '';
+          var key = li.getAttribute('data-svc');
+          var s = key && B.hidden[key] ? null : (key && services.filter(function (x) { return x.key === key; })[0]) || (byName[nm] && byName[nm].shift());
+          if (!s) {
+            // A service the server would refuse: never shown, never tapped.
+            if ((key && B.hidden[key]) || B.hiddenNames[nm]) { li.hidden = true; li.setAttribute('aria-hidden', 'true'); li.removeAttribute('tabindex'); li.removeAttribute('role'); }
+            return;
+          }
+          li.classList.add('bk-svc');
+          li.setAttribute('role', 'button');
+          li.setAttribute('tabindex', '0');
+          li.setAttribute('aria-expanded', 'false');
+          li.setAttribute('aria-label', 'Choose ' + s.name);
+          li.addEventListener('click', function (e) { if (e.target.closest('.bk-times')) return; pick(s, li); });
+          li.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === li) { e.preventDefault(); pick(s, li); } });
+          s.li = li;
+          li.removeAttribute('data-app-only');
+          // A shop item some pros were left out of: its range from the pros left.
+          // The page drew "$lo to $hi" with the fee in (index.html rangeText).
+          if (isShop && !teamPro && s.rangeChanged) {
+            var price = li.querySelector('.svc-price');
+            var lo = Math.min(Number(s.minCents) || 0, Number(s.maxCents) || 0) + (Number(B.ctx.booking_fee_cents) || 0);
+            var hi = Math.max(Number(s.minCents) || 0, Number(s.maxCents) || 0) + (Number(B.ctx.booking_fee_cents) || 0);
+            if (price && price.firstChild && price.firstChild.nodeType === 3) price.firstChild.textContent = lo === hi ? money(lo) : money(lo) + ' to ' + money(hi);
+          }
+        })(rows[i]);
+      }
+      return services;
+    }
+
+    // ---- Prices after sign-in (decision 13 A): the same as the app ------
+    // The server's me.display for this page (for a shop, with the shop's
+    // state, as lib/shopPrices.ts shopAllIn): all-in or round prices, the
+    // same rule for the menu and for "Who would you like?".
+    function priceAllIn() { var d = B.me && B.me.display; return d && typeof d.all_in === 'boolean' ? d.all_in : page.allIn !== false; }
+    function feeShown() { return priceAllIn() ? Number(B.ctx.booking_fee_cents) || 0 : 0; }
+    function applyPriceDisplay() {
+      refreshChooser();
+      var fee = Number(B.ctx.booking_fee_cents) || 0;
+      var allIn = priceAllIn();
+      services.forEach(function (s) {
+        var price = s.li && s.li.querySelector('.svc-price');
+        if (!price) return;
+        var text;
+        var taxNote = null;
+        if (!isShop) {
+          text = money(s.priceCents + (allIn ? fee : 0));
+          taxNote = C.menuTaxNote(B.taxSetup, s.id, B.place && B.place.id);
+        } else {
+          var own = teamPro ? (teamPro.offerings || []).filter(function (o) { return o.shop_service_id === s.shopServiceId; })[0] : null;
+          var add = allIn ? fee : 0;
+          text = own ? C.proPriceLine((Number(own.price_cents) || 0) + add, 0, false) : C.menuRangeLine((Number(s.minCents) || 0) + add, (Number(s.maxCents) || 0) + add, 0, false);
+        }
+        text = text.replace(/\.00\b/g, '');
+        clear(price);
+        price.appendChild(document.createTextNode(text));
+        if (allIn && fee) price.appendChild(el('span', { class: 'svc-fee', text: 'includes ' + money(fee) + ' booking fee' }));
+        if (taxNote) price.appendChild(el('span', { class: 'svc-fee', text: taxNote }));
+      });
+      // Round prices never stand alone where the law asks for the line (New Jersey).
+      var note = document.getElementById('bk-fee-notice');
+      if (note && note.parentNode) note.parentNode.removeChild(note);
+      if (!allIn && B.me && B.me.display && B.me.display.fee_notice && list) {
+        list.parentNode.insertBefore(el('p', { id: 'bk-fee-notice', class: 'state-note center', text: 'A ' + money(fee) + ' booking fee applies when you book.' }), list.nextSibling);
+      }
+    }
+    // "Not you?": back to what a visitor sees.
+    function resetPriceDisplay() { applyPriceDisplay(); }
+    // Each pro's price in "Who would you like?", by the same rule as the menu.
+    function refreshChooser() {
+      var shown = document.querySelectorAll('.bk-pro[data-cents] .svc-price');
+      for (var i = 0; i < shown.length; i++) {
+        shown[i].textContent = money(Number(shown[i].parentNode.getAttribute('data-cents')) + feeShown());
+      }
+    }
+
+    // ---- Step 2: date strip and open times, in place under the service --
+    var services = [];
+    function pick(s, li) {
+      if (B.svc === s && li.querySelector('.bk-times')) return;
+      services.forEach(function (x) { if (x.li) { x.li.setAttribute('aria-expanded', 'false'); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
+      if (B.restore && B.restore.svc !== s.key) B.restore = null;
+      B.svc = s;
+      B.idPath = null;
+      B.slot = null;
+      B.dayIndex = 0;
+      B.days = [];
+      B.daysShown = DAYS_SHOWN;
+      li.setAttribute('aria-expanded', 'true');
+      hideAfterTimes();
+      API.count('service_chosen');
+      var times = el('div', { class: 'bk-times', role: 'group', 'aria-label': 'Choose a day and time for ' + s.name });
+      li.appendChild(times);
+      if (s.inApp) {
+        times.setAttribute('aria-label', s.name);
+        times.appendChild(el('p', { class: 'bk-help', role: 'status', text: s.inApp.text }));
+        var go = s.inApp.app ? appLine() : null;
+        if (go) times.appendChild(go);
+        return;
+      }
+      remember();
+      return loadDays(times);
+    }
+
+    var week = null;
+    var zone = null;
+    function proZoneAndWeek() {
+      if (isShop) return Promise.resolve();
+      if (week && zone) return Promise.resolve();
+      var proId = B.ctx.pro.id;
+      return Promise.all([C.loadBookableWeek(proId), C.loadProTimeZones(proId)]).then(function (r) {
+        week = r[0];
+        zone = (B.place && B.place.time_zone) || C.zoneAt(r[1], B.place ? B.place.id : null) || 'America/New_York';
+      });
+    }
+    function placeholderTimes(box) {
+      var ph = el('div', { class: 'bk-times-ph', 'aria-hidden': 'true' });
+      for (var i = 0; i < 8; i++) ph.appendChild(el('span', { class: 'ph bk-ph-chip' }));
+      return ph;
+    }
+    function loadDays(box) {
+      clear(box);
+      box.appendChild(placeholderTimes());
+      return proZoneAndWeek().then(function () {
+        B.days = buildDays();
+        var wanted = B.restore && B.restore.day;
+        var first = -1;
+        for (var i = 0; i < B.days.length; i++) {
+          if (wanted && B.days[i].key === wanted) { first = i; break; }
+        }
+        // No day asked for: the first open day, moving on by itself while a
+        // day has no open times left (today after the last time, say).
+        B.autoDay = first < 0;
+        if (first < 0) for (var j = 0; j < B.days.length; j++) if (B.days[j].open) { first = j; break; }
+        B.dayIndex = Math.max(0, first);
+        drawTimes(box);
+      }, function () {
+        clear(box);
+        box.appendChild(el('p', { class: 'bk-err', role: 'alert', text: words('times_failed') }));
+        box.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { loadDays(box); } } }));
+      });
+    }
+    function buildDays() {
+      var out = [];
+      if (isShop) {
+        C.shopDays(shopPage, Math.min(B.daysShown, MAX_DAYS)).forEach(function (d) {
+          var date = C.pickerDateOf(d.day);
+          out.push({ civil: d.day, date: date, open: d.open, key: d.day.year + '-' + d.day.month + '-' + d.day.day });
+        });
+        return out;
+      }
+      var today = C.civilDateIn(new Date(), zone);
+      for (var i = 0; i < Math.min(B.daysShown, MAX_DAYS); i++) {
+        var date = new Date(today.year, today.month - 1, today.day + i);
+        var civil = C.civilDateOf(date);
+        out.push({ civil: civil, date: date, open: C.isDayOpen(week, date), key: civil.year + '-' + civil.month + '-' + civil.day });
+      }
+      return out;
+    }
+    // More than one place: the client picks, as in the app. The time zone, the
+    // tax and how the pro is paid follow the place.
+    function placePicker(box) {
+      var g = el('div', { class: 'bk-places', role: 'group', 'aria-label': 'Where' }, [el('p', { class: 'bk-label', text: 'Where' })]);
+      B.places.forEach(function (p) {
+        var on = B.place && B.place.id === p.id;
+        g.appendChild(el('button', { type: 'button', class: 'bk-pro' + (on ? ' is-on' : ''), 'aria-pressed': on ? 'true' : 'false', on: { click: function () {
+          if (B.place && B.place.id === p.id) return;
+          B.place = p;
+          week = null; zone = null;
+          B.slot = null;
+          hideAfterTimes();
+          applyPriceDisplay();
+          loadDays(box);
+        } } }, [el('span', { text: p.name || p.area || 'This place' }), p.name && p.area ? el('span', { class: 'bk-help', text: p.area }) : null]));
+      });
+      return g;
+    }
+    var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function drawTimes(box) {
+      clear(box);
+      if (B.timesNotice) { box.appendChild(el('p', { class: 'bk-notice', role: 'alert', text: words(B.timesNotice) })); B.timesNotice = null; }
+      if (B.places.length > 1) box.appendChild(placePicker(box));
+      var strip = el('div', { class: 'bk-days', role: 'listbox', 'aria-label': 'Day' });
+      B.days.forEach(function (d, i) {
+        var b = el('button', {
+          type: 'button', class: 'bk-day' + (i === B.dayIndex ? ' is-on' : ''), role: 'option',
+          'aria-selected': i === B.dayIndex ? 'true' : 'false', disabled: !d.open,
+          'aria-label': d.date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (d.open ? '' : ', closed')
+        }, [el('span', { class: 'bk-dow', text: DOW[d.date.getDay()] }), el('span', { class: 'bk-dnum', text: String(d.date.getDate()) }), el('span', { class: 'bk-mon', text: MON[d.date.getMonth()] })]);
+        b.addEventListener('click', function () { B.autoDay = false; B.dayIndex = i; B.slot = null; hideAfterTimes(); remember(); drawTimes(box); });
+        strip.appendChild(b);
+      });
+      if (B.daysShown < MAX_DAYS) {
+        strip.appendChild(el('button', { type: 'button', class: 'bk-day bk-more', text: 'Later dates', on: { click: function () { B.daysShown = MAX_DAYS; B.days = buildDays(); drawTimes(box); } } }));
+      }
+      box.appendChild(strip);
+      var note = isShop ? C.zoneNote(shopPage.shop.time_zone) : C.zoneNote(zone);
+      if (note) box.appendChild(el('p', { class: 'bk-help', text: note }));
+      var grid = el('div', { class: 'bk-slots', role: 'group', 'aria-label': 'Time' });
+      box.appendChild(grid);
+      grid.appendChild(placeholderTimes());
+      var sel = B.days[B.dayIndex];
+      if (sel) setTimeout(function () { try { strip.children[B.dayIndex].scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* fine */ } }, 0);
+      if (!sel || !sel.open) { clear(grid); grid.appendChild(el('p', { class: 'bk-help', text: 'Closed this day. Please pick another day.' })); return; }
+      openTimesFor(sel).then(function (slots) {
+        clear(grid);
+        if (!slots.length && B.autoDay) {
+          for (var n = B.dayIndex + 1; n < B.days.length && n <= B.dayIndex + 14; n++) {
+            if (B.days[n].open) { B.dayIndex = n; drawTimes(box); return; }
+          }
+          B.autoDay = false;
+        }
+        if (!slots.length) { grid.appendChild(el('p', { class: 'bk-help', text: 'No open times this day. Please pick another day.' })); return; }
+        B.autoDay = false;
+        // Morning, Afternoon and Evening, as in the app: a day of quarter hours reads at a glance.
+        var btnOf = {};
+        C.groupByPartOfDay(slots, function (t) { return t.min; }).forEach(function (part) {
+          grid.appendChild(el('p', { class: 'bk-part', text: part.label }));
+          var g = el('div', { class: 'bk-grid' });
+          grid.appendChild(g);
+          part.items.forEach(function (t) {
+            var on = B.slot && B.slot.start.getTime() === t.start.getTime();
+            var b = el('button', { type: 'button', class: 'bk-time' + (on ? ' is-on' : ''), 'aria-pressed': on ? 'true' : 'false', text: t.label });
+            b.addEventListener('click', function () { chooseTime(t, grid, b); });
+            btnOf[t.start.getTime()] = b;
+            g.appendChild(b);
+          });
+        });
+        // Back after a reload: the same time, if it is still open.
+        if (!B.slot && B.restore && B.restore.slot) {
+          var again = slots.filter(function (t) { return t.start.toISOString() === B.restore.slot; })[0];
+          var btnAgain = again ? btnOf[again.start.getTime()] : null;
+          if (again) chooseTime(again, grid, btnAgain, true);
+          else B.restore = null;
+        }
+      }, function () {
+        clear(grid);
+        grid.appendChild(el('p', { class: 'bk-err', role: 'alert', text: words('times_failed') }));
+        grid.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: function () { drawTimes(box); } } }));
+      });
+    }
+    function minutesOf(slot) { var p = String(slot).split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+    function openTimesFor(day) {
+      if (isShop) {
+        var range = C.shopDayRange(shopPage, day.civil);
+        if (!B.order) B.order = C.shuffledOrder((shopPage.team || []).map(function (p) { return p.pro_id; }), B.seed);
+        return C.db.rpc('get_shop_busy_times', { p_shop_id: shopPage.shop.id, p_from: range.from.toISOString(), p_to: range.to.toISOString() }).then(function (r) {
+          if (r.error) throw r.error;
+          return C.openTimes({ page: shopPage, shopServiceId: B.svc.shopServiceId, day: day.civil, busy: r.data || [], proId: teamPro ? teamPro.pro_id : null, order: B.order })
+            .map(function (o) { return { start: o.start, min: minutesOf(o.slot), label: C.formatSlotLabel(o.slot), pros: o.pros }; });
+        });
+      }
+      return C.loadBusyRanges(B.ctx.pro.id, day.date, { timeZone: zone }).then(function (busy) {
+        return C.openSlotsForDay({ day: day.date, week: week, durationMin: B.svc.duration, busy: busy, timeZone: zone })
+          .map(function (s) { return { start: C.slotStart(day.date, s, zone), min: minutesOf(s), label: C.formatSlotLabel(s) }; });
+      });
+    }
+
+    function chooseTime(t, grid, btn, quiet) {
+      var buttons = grid.querySelectorAll('.bk-time');
+      for (var i = 0; i < buttons.length; i++) { buttons[i].classList.remove('is-on'); buttons[i].setAttribute('aria-pressed', 'false'); }
+      if (btn) { btn.classList.add('is-on'); btn.setAttribute('aria-pressed', 'true'); }
+      var old = grid.parentNode.querySelector('.bk-pros');
+      if (old) old.parentNode.removeChild(old);
+      if (isShop && t.pros && t.pros.length > 1 && !teamPro) {
+        // "Any available pro": every free pro, each with their own price, and the client picks (the app's rule).
+        var box = el('div', { class: 'bk-pros', role: 'group', 'aria-label': 'Who would you like?' }, [el('p', { class: 'bk-label', text: 'Who would you like?' })]);
+        t.pros.forEach(function (p) {
+          var wasMine = quiet && B.restore && B.restore.pro === p.proId;
+          var b = el('button', { type: 'button', class: 'bk-pro', 'data-cents': String(Number(p.priceCents) || 0) }, [el('span', { text: p.name }), el('span', { class: 'svc-price', text: money(p.priceCents + feeShown()) })]);
+          b.addEventListener('click', function () {
+            var all = box.querySelectorAll('.bk-pro');
+            for (var k = 0; k < all.length; k++) all[k].classList.remove('is-on');
+            b.classList.add('is-on');
+            timeChosen({ start: t.start, label: t.label, pro: p });
+          });
+          box.appendChild(b);
+          if (wasMine) { b.classList.add('is-on'); timeChosen({ start: t.start, label: t.label, pro: p }, true); }
+        });
+        grid.parentNode.appendChild(box);
+        return;
+      }
+      timeChosen({ start: t.start, label: t.label, pro: isShop ? (t.pros || [])[0] : null }, quiet);
+    }
+
+    // While the steps after a time are open, they hold the one Book button:
+    // the gold button under the services steps aside (no two Book buttons).
+    var cta = gold ? gold.parentNode : null;
+    function hideAfterTimes() {
+      if (cta) cta.hidden = false;
+      panel.hidden = true;
+      detailsBox.hidden = true;
+      reviewBox.hidden = true;
+      stopTimer();
+      dropCard();
+    }
+
+    // ---- Step 3: your details (email and code) -------------------------
+    function timeChosen(slot, quiet) {
+      B.restore = null;
+      B.slot = slot;
+      remember();
+      API.count('time_chosen');
+      hideBanner();
+      panel.hidden = false;
+      if (cta) cta.hidden = true;
+      if (session) {
+        detailsBox.hidden = true;
+        return toReview(quiet);
+      }
+      askEmail(quiet);
+    }
+    // Signed in: the client's own facts and the pro's tax, then the review
+    // card. The card never shows without the tax read: a total that leaves
+    // the tax out is never shown as the total.
+    function toReview(quiet) {
+      return Promise.all([loadMe(), taxReady()]).then(function (r) {
+        if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
+        if (B.me.needs_details) { moreDetails(); return; }
+        if (!r[1]) { stuck(function () { toReview(quiet); }); return; }
+        showReview(quiet);
+      });
+    }
+    function stuck(again) {
+      clear(detailsBox);
+      detailsBox.hidden = false;
+      reviewBox.hidden = true;
+      detailsBox.appendChild(el('p', { class: 'bk-err', role: 'alert', text: words('network') }));
+      detailsBox.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Try again', on: { click: again } }));
+      reveal(detailsBox);
+    }
+    var taxRead = null;
+    function taxReady() {
+      if (isShop) return Promise.resolve(true);
+      if (taxRead) return taxRead;
+      if (B.ctx.sales_tax !== undefined) { B.taxSetup = C.parseSalesTaxSetup(B.ctx.sales_tax); taxRead = Promise.resolve(true); return taxRead; }
+      taxRead = C.db.rpc('pro_sales_tax_setup', { p_stylist_id: B.ctx.pro.id }).then(function (r) {
+        if (r.error) { taxRead = null; return false; }
+        B.taxSetup = C.parseSalesTaxSetup(r.data);
+        return true;
+      });
+      return taxRead;
+    }
+    // The ways this pro takes payment at this place now (225, from the server):
+    // 'both' lets the client choose; the first deposit rule stays the server's.
+    function payOptions() { return isShop ? 'card_only' : (B.place && B.place.pay_options) || null; }
+    function modeNow(s) {
+      if (s.mode === 'deposit') return 'deposit';
+      var ways = payOptions();
+      if (ways === 'both') return B.choice === 'in_person' ? 'cash' : 'card';
+      return ways === 'cash_only' ? 'cash' : ways === 'card_only' ? 'card' : s.mode;
+    }
+    function askEmail(quiet) {
+      detailsBox.hidden = false;
+      reviewBox.hidden = true;
+      signInCard({
+        container: detailsBox,
+        siteKey: B.ctx.turnstile_site_key,
+        saved: { email: B.saved.email, stage: B.saved.stage },
+        onChange: function (email, stage) { B.saved.email = email; B.saved.stage = stage; remember(); },
+        onSignedIn: function (info) {
+          B.saved.stage = null;
+          remember();
+          if (info.newAccount) {
+            newClientCard(detailsBox, function () { toReview(); });
+            return;
+          }
+          toReview();
+        }
+      });
+      if (!quiet) reveal(detailsBox, detailsBox.querySelector('.bk-h'));
+    }
+    function loadMe() {
+      return Promise.all([API.me({ handle: page.handle, shopHandle: page.shopHandle, proHandle: page.proHandle }), refreshIfNeeded().then(function (s) { return s ? C.fetchMyBookingBlock() : null; })]).then(function (r) {
+        var res = r[0];
+        if (!res.ok || !res.data) { if (res.status === 401) setSession(null); return false; }
+        B.me = res.data;
+        var stop = B.me.stop;
+        B.block = stop && stop.code !== 'needs_details' ? { text: stop.message || words(stop.code), app: !!IN_THE_APP[stop.code] } : r[1] ? { text: C.bookingBlockMessage(r[1]), app: false } : null;
+        applyPriceDisplay();
+        return true;
+      });
+    }
+
+    // ---- Step 4: review and book ----------------------------------------
+    // The facts the review is built from: the page's (the context, the shop
+    // page) until the server's own words for the service arrive, then the
+    // server's price, deposit and refund rule (web_policy_words); after a
+    // booking the server summed differently, its amounts (web-booking-pay
+    // 'summary').
+    function chosenFacts() {
+      var s = B.svc;
+      var f;
+      if (!isShop) {
+        f = { mode: modeNow(s), priceCents: s.priceCents, depositCents: s.mode === 'deposit' ? s.depositCents : 0, depositRefundable: s.depositRefundable, serviceId: s.id, name: (B.ctx.pro && B.ctx.pro.name) || '' };
+      } else {
+        var p = B.slot.pro || {};
+        var team = (shopPage.team || []).filter(function (x) { return x.pro_id === p.proId; })[0] || {};
+        var off = (team.offerings || []).filter(function (o) { return o.shop_service_id === s.shopServiceId; })[0] || {};
+        f = { mode: 'card', priceCents: Number(p.priceCents) || 0, depositCents: Number(p.depositCents) || 0, depositRefundable: !!off.deposit_refundable, serviceId: p.serviceId, name: shopPage.shop.name, proName: p.name };
+      }
+      var w = B.serverWords[wordsKey(f.serviceId)];
+      if (w) {
+        if (!isShop && typeof w.payment_mode === 'string') f.mode = w.payment_mode === 'cash' ? 'cash' : w.payment_mode === 'deposit' ? 'deposit' : 'card';
+        if (typeof w.price_cents === 'number') f.priceCents = w.price_cents;
+        if (typeof w.deposit_cents === 'number') {
+          if (isShop) f.depositCents = w.deposit_cents;
+          else {
+            if (typeof w.payment_mode !== 'string' && f.mode !== 'cash') f.mode = w.deposit_cents > 0 ? 'deposit' : 'card';
+            f.depositCents = f.mode === 'deposit' ? w.deposit_cents : 0;
+          }
+        }
+        if (typeof w.deposit_refundable === 'boolean') f.depositRefundable = w.deposit_refundable;
+      }
+      return f;
+    }
+    // The server's words are for one way to pay, one place and one time.
+    function wordsKey(serviceId) { return [serviceId, payOptions() === 'both' ? B.choice : '-', B.place ? B.place.id : '-', B.slot ? B.slot.start.getTime() : '-'].join('|'); }
+    function factsKey(f) { return [f.mode, taxFor(f), f.priceCents, f.depositCents, f.depositCents > 0 ? !!f.depositRefundable : '-'].join('|'); }
+    // What is charged now, and how the card field must be set up (the
+    // server's checkoutPlan: a deposit booking and a credit that covers the
+    // fee save the card; anything else pays the fee now).
+    function moneyNow(f) {
+      var fee = Number(B.ctx.booking_fee_cents) || 0;
+      var co = B.checkout[f.serviceId];
+      if (co) {
+        return { fee: fee, credit: !!co.credit_applied, feeNow: Number(co.fee_cents) || 0, depositNow: Number(co.deposit_cents) || 0,
+          today: Number(co.due_now_cents) || 0, mode: co.kind === 'fee_payment' ? 'payment' : 'setup' };
+      }
+      var credit = Number(B.me && B.me.credit_cents) > 0;
+      var split = isShop ? f.depositCents > 0 : f.mode === 'deposit' && f.depositCents >= 50;
+      var depositNow = split ? f.depositCents : 0;
+      var feeNow = credit ? 0 : fee;
+      return { fee: fee, credit: credit, feeNow: feeNow, depositNow: depositNow, today: feeNow + depositNow, mode: split || credit ? 'setup' : 'payment' };
+    }
+    function buildAck(f) {
+      if (isShop) {
+        return C.buildWebShopPolicyAck({ shopName: shopPage.shop.name, policy: shopPage.policy && shopPage.policy.cancellation_policy, priceCents: f.priceCents,
+          rescheduleCutoffHours: shopPage.policy ? shopPage.policy.reschedule_cutoff_hours : null, depositCents: f.depositCents, depositRefundable: f.depositRefundable,
+          termsVersion: termsVersion, appVersion: WEB_VERSION });
+      }
+      var facts = { paymentMode: f.mode, priceCents: f.priceCents, depositCents: f.depositCents, depositRefundable: f.depositRefundable, rescheduleCutoffHours: B.ctx.pro.reschedule_cutoff_hours };
+      var lines = C.policyLines(facts, { freeRescheduleLine: C.RESCHEDULE_FREE_LINE, proCancelLine: C.PRO_CANCEL_CREDIT_TERMS });
+      return C.buildWebPolicyAck({ proName: B.ctx.pro.name, policy: B.ctx.pro.cancellation_policy, facts: facts, lines: lines, termsVersion: termsVersion, appVersion: WEB_VERSION,
+        paymentChoice: payOptions() === 'both' && f.mode !== 'deposit' ? B.choice : null, taxCents: B.choice === 'in_person' ? taxFor(f) : 0 });
+    }
+    function whenText() {
+      var z = isShop ? shopPage.shop.time_zone : zone;
+      return C.formatInZone(B.slot.start, { weekday: 'long', month: 'long', day: 'numeric' }, z) + ' at ' + keepTime(B.slot.label);
+    }
+    // "Not you?" on the review card: this browser forgets the sign-in, and
+    // the next person books with their own email.
+    function notYou() {
+      B.me = null;
+      B.checkout = {};
+      B.idPath = null;
+      B.block = null;
+      dropCard();
+      stopTimer();
+      resetPriceDisplay();
+      B.saved.email = null;
+      B.saved.stage = null;
+      remember();
+      askEmail();
+    }
+
+    // notice: a code whose words go at the top (the amounts just changed, say).
+    function showReview(quiet, notice) {
+      detailsBox.hidden = true;
+      clear(detailsBox);
+      reviewBox.hidden = false;
+      clear(reviewBox);
+      dropCard();
+      // A client who can't book right now hears it before the card.
+      if (B.block) {
+        reviewBox.appendChild(whoLine('Booking as', notYou));
+        reviewBox.appendChild(el('p', { class: 'bk-notice', role: 'status', text: B.block.text }));
+        if (B.block.app) reviewBox.appendChild(appLine() || el('span'));
+        if (!quiet) reveal(reviewBox);
+        return;
+      }
+      var f = chosenFacts();
+      var m = moneyNow(f);
+      B.factsKey = factsKey(f);
+      var ack = B.ack = B.serverWords[wordsKey(f.serviceId)] || buildAck(f);
+      var credit = m.credit;
+      var name = isShop ? (f.proName ? f.proName + ' at ' + shopPage.shop.name : shopPage.shop.name) : B.ctx.pro.name;
+
+      var h = el('h2', { class: 'bk-h', text: 'Review and book' });
+      reviewBox.appendChild(h);
+      if (notice) reviewBox.appendChild(el('p', { class: 'bk-notice', role: 'status', text: words(notice) }));
+      reviewBox.appendChild(whoLine('Booking as', notYou));
+      if (B.me && B.me.is_pro) reviewBox.appendChild(el('p', { class: 'bk-help', text: 'Signed in as a pro. You are booking as a client.' }));
+      var sum = el('dl', { class: 'bk-sum' });
+      function row(label, value, sub) {
+        sum.appendChild(el('dt', { text: label }));
+        sum.appendChild(el('dd', {}, [value, sub ? el('span', { class: 'bk-help', text: sub }) : null]));
+      }
+      row(isShop ? 'With' : 'Pro', name);
+      row('Service', B.svc.name, durationText(B.svc.duration));
+      row('When', whenText());
+      var place = isShop ? null : B.place;
+      var area = isShop ? [shopPage.shop.city, shopPage.shop.state].filter(Boolean).join(', ') : (place && place.area) || '';
+      if (area) row('Where', area, 'The full address shows once you book.');
+      reviewBox.appendChild(sum);
+      reviewBox.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
+
+      // Card or in person, when the pro takes both (225), the app's choice.
+      if (payOptions() === 'both' && f.mode !== 'deposit') reviewBox.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; showReview(true); }));
+
+      // The money, itemized (section 2, step 4), from the facts above. The
+      // server decides every amount and checks them again before any charge.
+      var taxCents = taxFor(f);
+      var withTax = C.formatUsd(f.priceCents + taxCents);
+      var note = isShop
+        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit }))
+        : f.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(m.fee), creditCoversFee: credit, chosen: payOptions() === 'both' })
+          : f.mode === 'deposit' ? C.depositPayNote({ deposit: C.formatUsd(f.depositCents) })
+            : C.cardHoldNote({ price: withTax, creditCoversFee: credit });
+      reviewBox.appendChild(moneyBox({ mode: f.mode, priceCents: f.priceCents, taxCents: taxCents, taxLabel: taxLabel(), depositNow: m.depositNow, restHeld: isShop,
+        fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: note }));
+      if (B.me && B.me.voucher_note) reviewBox.appendChild(el('p', { class: 'bk-note', text: B.me.voucher_note }));
+
+      var pol = policyBox(isShop ? 'Shop policy' : 'Policies', ack, m.fee, credit);
+      reviewBox.appendChild(pol.node);
+
+      // A note for the pro (optional).
+      var noteIn = el('textarea', { id: 'bk-note', class: 'bk-input', rows: '2', maxlength: '500', value: B.saved.note || '' });
+      noteIn.addEventListener('input', function () { B.saved.note = noteIn.value; remember(); });
+      reviewBox.appendChild(el('label', { class: 'bk-label', for: 'bk-note', text: 'Note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name) + ' (optional)' }));
+      reviewBox.appendChild(noteIn);
+
+      // ID photo, only when the pro requires it (kept if the card is drawn again).
+      if (!isShop && B.ctx.pro.requires_id) {
+        var idBox = el('div', { class: 'bk-id' });
+        var idIn = el('input', { id: 'bk-id', type: 'file', accept: 'image/jpeg,image/png,image/heic,image/heif,image/webp', class: 'bk-file' });
+        var idState = el('p', { class: 'bk-help', role: 'status', text: B.idPath ? 'ID photo added.' : '' });
+        idBox.appendChild(el('h3', { class: 'bk-h3', text: C.ID_PHOTO_ROW_TITLE }));
+        idBox.appendChild(el('p', { class: 'bk-help', text: C.ID_PHOTO_CARD_TEXT }));
+        idBox.appendChild(idIn);
+        idBox.appendChild(el('label', { class: 'btn btn--ghost btn--block', for: 'bk-id', text: 'Add a photo of your ID' }));
+        idBox.appendChild(idState);
+        idBox.appendChild(el('p', { class: 'bk-help', text: C.ID_PHOTO_CONSENT_LINE }));
+        idIn.addEventListener('change', function () {
+          var file = idIn.files && idIn.files[0];
+          if (!file) return;
+          idState.textContent = 'Uploading';
+          uploadIdPhoto(file).then(function (path) { B.idPath = path; idState.textContent = 'ID photo added.'; }, function () { B.idPath = null; idState.textContent = "We couldn't add that photo. Please try another."; });
+        });
+        reviewBox.appendChild(idBox);
+      }
+
+      B.card = cardChooser({
+        ctx: B.ctx, me: B.me,
+        plan: m.mode === 'payment' ? { mode: 'payment', amount: m.today } : { mode: 'setup' },
+        onReverified: function () { toReview(); }
+      });
+      reviewBox.appendChild(B.card.node);
+
+      // The consent checkbox, the line above the Book button, the button.
+      var tick = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input' });
+      var agreeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+      var tickText = labelWithTerms(el('span'), ack.label_text);
+      reviewBox.appendChild(el('label', { class: 'bk-check bk-agree', for: 'bk-agree' }, [tick, tickText]));
+      reviewBox.appendChild(agreeErr);
+      var hold = el('p', { class: 'bk-hold', role: 'status', text: C.WEB_HOLD_TEXT });
+      reviewBox.appendChild(hold);
+      var consentLine = el('p', { class: 'bk-consent-line', text: ack.button_line });
+      reviewBox.appendChild(consentLine);
+      var bookBtn = el('button', { type: 'button', id: 'bk-book', class: 'btn btn--gold btn--block', text: 'Book' });
+      var bookErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+      reviewBox.appendChild(bookBtn);
+      reviewBox.appendChild(bookErr);
+      tick.addEventListener('change', function () { if (tick.checked) agreeErr.hidden = true; });
+      startTimer(hold);
+      // The live parts of this card, for the booking steps (a card drawn
+      // again replaces them, so an answer always lands on the card shown).
+      B.ui = { bookBtn: bookBtn, bookErr: bookErr, tick: tick };
+
+      // The server's own words for this service (web-booking-create 'words',
+      // web_policy_words, 375): what the client reads is exactly what the
+      // server checks, and those are the words sent back with Book. The words
+      // built here from the app's code show first (the same text), so nothing
+      // waits. When the server's differ, the card shows the server's and the
+      // box is unchecked; when its price, deposit or refund rule differ from
+      // what this card was built from, the whole card (money, notes, card
+      // field) is drawn again from the server's facts.
+      B.showWords = function (w) {
+        if (!w || typeof w !== 'object' || typeof w.label_text !== 'string' || typeof w.button_line !== 'string') return 'none';
+        B.serverWords[wordsKey(f.serviceId)] = w;
+        setTerms(w);
+        // The pro takes payment another way now: the client's choice follows the server's.
+        if (w.payment_choice) B.choice = w.payment_choice;
+        if (w.pay_options && B.place) B.place.pay_options = w.pay_options;
+        B.serverWords[wordsKey(f.serviceId)] = w;
+        if (typeof w.sales_tax_cents === 'number') B.taxTold[taxKey(f)] = w.sales_tax_cents;
+        if (factsKey(chosenFacts()) !== B.factsKey) {
+          showReview(true, 'amount_changed');
+          return 'rebuilt';
+        }
+        var changed = w.label_text !== B.ack.label_text || w.button_line !== B.ack.button_line ||
+          w.policy_text_shown !== B.ack.policy_text_shown || JSON.stringify(w.lines || []) !== JSON.stringify(B.ack.lines || []);
+        B.ack = w;
+        if (!changed) return 'same';
+        labelWithTerms(tickText, w.label_text);
+        consentLine.textContent = w.button_line;
+        pol.draw(w);
+        tick.checked = false;
+        return 'changed';
+      };
+      var shownWords = B.showWords;
+      B.askWords = function () { return API.words(f.serviceId, { payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }).then(function (res) {
+        if (B.showWords !== shownWords) return;
+        if (res.ok && res.data) { B.showWords(res.data.words); return; }
+        // The server refuses this service already: said now, not after the card is typed.
+        if (res.status === 403 || res.status === 409) { say(res); bookBtn.disabled = true; }
+      }); };
+      B.wordsAsked = B.askWords();
+
+      bookBtn.addEventListener('click', function () {
+        clearSaid();
+        if (!tick.checked) {
+          agreeErr.textContent = isShop ? C.shopPolicyAckError(shopPage.shop.name) : C.policyAckError(B.ctx.pro.name);
+          agreeErr.hidden = false;
+          tick.focus();
+          return;
+        }
+        if (!isShop && B.ctx.pro.requires_id && !B.idPath) { sayText('Please add a photo of your ID first.'); return; }
+        if (!B.card.ready()) { sayText(words('card_incomplete')); return; }
+        book(f, m, taxCents, { note: noteIn.value.trim() || null, idPath: B.idPath });
+      });
+      if (!quiet) reveal(reviewBox, h);
+    }
+    function dropCard() { if (B.card) { B.card.destroy(); B.card = null; } }
+    // The line under the Book button: the words for an answer, and the app
+    // where the app is the way on.
+    function clearSaid() {
+      B.ui.bookErr.hidden = true;
+      var more = reviewBox.querySelector('.bk-applink');
+      if (more) more.parentNode.removeChild(more);
+    }
+    function sayText(text) { B.ui.bookErr.textContent = text; B.ui.bookErr.hidden = false; }
+    function say(res) {
+      clearSaid();
+      sayText(typeof res === 'string' ? words(res) : wordsFor(res));
+      if (IN_THE_APP[typeof res === 'string' ? res : codeOf(res)]) { var a = appLine(); if (a) reviewBox.appendChild(a); }
+    }
+    // Back to the times, with why, when there is a why.
+    function changeTime(code) {
+      B.timesNotice = typeof code === 'string' ? code : null;
+      B.slot = null;
+      hideAfterTimes();
+      remember();
+      var t = B.svc && B.svc.li && B.svc.li.querySelector('.bk-times');
+      if (t) { drawTimes(t); reveal(B.svc.li); }
+    }
+    function durationText(min) {
+      if (!min) return null;
+      return min >= 60 ? Math.floor(min / 60) + ' hr' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min';
+    }
+
+    // ---- NYC sales tax (206) ---------------------------------------------
+    // The app's own line and sums (lib/salesTax.ts): on the service, held or
+    // paid in person with it, never in "Charged today". The server saves the
+    // tax itself and refuses a booking whose tax the client didn't see, and
+    // its amount then stands in for the page's.
+    function taxKey(f) { return [f.serviceId, B.place && B.place.id, B.slot && B.slot.start.getTime()].join('|'); }
+    function taxFor(f) {
+      var told = B.taxTold[taxKey(f)];
+      if (typeof told === 'number') return told;
+      if (isShop) return 0;
+      return C.taxForChoice(B.taxSetup, { serviceId: f.serviceId, locationId: B.place ? B.place.id : null, priceCents: f.priceCents, startAt: B.slot ? B.slot.start : null });
+    }
+    function taxLabel() { return B.taxSetup ? C.salesTaxLabel(B.taxSetup.rate_bp, B.taxSetup.label) : 'Sales tax'; }
+
+    function startTimer(node) {
+      stopTimer();
+      var end = Date.now() + 5 * 60000;
+      B.timer = setInterval(function () {
+        if (Date.now() >= end) { node.textContent = C.WEB_HOLD_DONE_TEXT; stopTimer(); }
+      }, 1000);
+    }
+    function stopTimer() { if (B.timer) { clearInterval(B.timer); B.timer = null; } }
+
+    function uploadIdPhoto(file) {
+      // Drawn again on a canvas, so the photo's hidden location data never leaves the phone.
+      return refreshIfNeeded().then(function (s) {
+        if (!s || !s.user_id) throw new Error('signed out');
+        return new Promise(function (resolve, reject) {
+          var url = URL.createObjectURL(file);
+          var img = new Image();
+          img.onload = function () {
+            var max = 2000;
+            var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+            var cv = document.createElement('canvas');
+            cv.width = Math.round(img.naturalWidth * scale);
+            cv.height = Math.round(img.naturalHeight * scale);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            URL.revokeObjectURL(url);
+            cv.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('encode')); }, 'image/jpeg', 0.88);
+          };
+          img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('read')); };
+          img.src = url;
+        }).then(function (blob) {
+          var path = s.user_id + '/id-' + Date.now() + '.jpg';
+          return fetch(SUPABASE_URL + '/storage/v1/object/id-verifications/' + path, {
+            method: 'POST',
+            headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+            body: blob
+          }).then(function (r) { if (!r.ok) throw new Error('upload'); return path; });
+        });
+      });
+    }
+
+    // ---- Book: the web booking function, then the web payment function ---
+    // The time is let go from here only on a plain answer that nothing was
+    // charged (a decline, or a refusal before any charge). When the page
+    // can't know (no answer, a server fault), it asks the server again, and
+    // if that still doesn't settle it, the server's own release job finishes
+    // it: the page never lets a time go that may have been paid for.
+    var RETIME = { slot_taken: 1, time_passed: 1, outside_hours: 1, pro_away: 1 };
+    var MORE_DETAILS = { details_needed: 1, needs_details: 1, age_required: 1, client_state_missing: 1 };
+    var unpaid = null; // a time taken and not yet being paid for: let go if the client leaves
+    window.addEventListener('pagehide', function () {
+      if (!unpaid || !session) return;
+      try {
+        fetch(SUPABASE_URL + '/rest/v1/rpc/abandon_booking', { method: 'POST', keepalive: true,
+          headers: { apikey: KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_appointment_id: unpaid }) });
+      } catch (e) { /* the server lets it go within 15 minutes */ }
+      unpaid = null;
+      rememberPaying(null);
+    });
+    function book(f, m, taxCents, opts) {
+      var btn = B.ui.bookBtn;
+      btn.disabled = true;
+      btn.textContent = 'Booking';
+      // Only the server's own words are ever agreed to: wait for them, or ask once more.
+      if (!B.serverWords[wordsKey(f.serviceId)]) {
+        var card0 = B.showWords;
+        B.wordsAsked.then(function () {
+          if (B.showWords !== card0) return;
+          btn.disabled = false;
+          btn.textContent = 'Book';
+          if (!B.serverWords[wordsKey(f.serviceId)]) {
+            if (!B.ui.bookErr.hidden) { btn.disabled = true; return; }
+            say('network');
+            B.wordsAsked = B.askWords();
+            return;
+          }
+          if (B.ui.tick.checked) book(f, m, taxCents, opts); else say('policy_changed');
+        });
+        return;
+      }
+      stopTimer();
+      var chooser = B.card;
+      function release(id) {
+        unpaid = null;
+        rememberPaying(null);
+        return API.release(id).then(function () {}, function () {});
+      }
+      function show(res) {
+        var code = typeof res === 'string' ? res : codeOf(res);
+        B.ui.bookBtn.disabled = false;
+        B.ui.bookBtn.textContent = 'Book';
+        if (RETIME[code]) { changeTime(code); return; }
+        if (MORE_DETAILS[code]) { moreDetails(); return; }
+        if (code === 'policy_changed' || code === 'policy_ack_invalid') B.ui.tick.checked = false;
+        // The sign-in ended (it ran out, or was ended elsewhere): the email again, then this card.
+        if (code === 'signed_out' && !session) { askEmail(); return; }
+        say(res);
+      }
+      function taxTold(cents, code) {
+        if (typeof cents === 'number' && cents !== taxCents) {
+          B.taxTold[taxKey(f)] = cents;
+          showReview(true, 'tax_changed');
+          return;
+        }
+        show(code);
+      }
+      function done(id, settling) {
+        unpaid = null;
+        rememberPaying(null);
+        API.count('booked');
+        writeJson('session', CHECKOUT_KEY + ':' + location.pathname, null);
+        dropCard();
+        // A card booking: the service-price hold now when the visit is under
+        // 48 hours away, as the app does (the server places it only then).
+        booked(id, settling, !settling && (isShop || f.mode === 'card') ? holdNow(B.ctx, id) : null);
+      }
+      function next(id, r) {
+        if (r.kind === 'booked') return done(id, false);
+        if (r.kind === 'settling') return done(id, true);
+        // The time goes first, and Book comes back only after that, so a
+        // quick second tap never meets this booking still holding the time.
+        if (r.kind === 'fail') {
+          return letGo(id, r).then(function (r2) {
+            if (r2.kind !== 'fail') return next(id, r2);
+            unpaid = null;
+            rememberPaying(null);
+            show(r2.code);
+          });
+        }
+        unpaid = null;
+        if (r.kind === 'gone') { rememberPaying(null); show(r.code); return; }
+        writeJson('session', CHECKOUT_KEY + ':' + location.pathname, null);
+        checkingNote(B.ctx, id, r.code, B.ui.bookBtn, B.ui.bookErr, function (r2) { next(id, r2); });
+      }
+      // Is the time still open? Read again just before Book.
+      openTimesFor(B.days[B.dayIndex]).then(function (slots) {
+        if (!slots.some(function (t) { return t.start.getTime() === B.slot.start.getTime(); })) { show('slot_taken'); return; }
+        return turnstileToken(B.ctx.turnstile_site_key, 'book').then(function (t) {
+          // The server picks the booking step by the service (a shop's goes
+          // through create_shop_booking) and stamps the booking as web itself.
+          return API.create({
+            service_id: f.serviceId,
+            location_id: !isShop && B.place ? B.place.id : null,
+            start_at: B.slot.start.toISOString(),
+            notes: opts.note,
+            id_photo_path: opts.idPath,
+            policy: B.ack,
+            payment_choice: B.ack.payment_choice || null,
+            terms_version: termsVersion,
+            link_source: isShop ? (teamPro ? 'team_link' : 'shop_link') : 'pro_link',
+            booked_via: isShop && teamPro ? 'pro_page' : 'shop_page',
+            tax_line: true,
+            sales_tax_cents_shown: taxCents,
+            turnstile_token: t
+          });
+        }).then(function (res) {
+          if (!res.ok || !res.data || !res.data.appointment_id) {
+            // policy_changed comes with the server's fresh words: shown first
+            // (the whole card again when the amounts moved), then the words why.
+            var fresh = res.data && res.data.words && B.showWords ? B.showWords(res.data.words) : '';
+            if (fresh !== 'rebuilt' && codeOf(res) === 'tax_changed') { taxTold(res.data.sales_tax_cents, res); return; }
+            show(res);
+            if (fresh === 'rebuilt') B.ui.bookErr.hidden = true;
+            return;
+          }
+          var id = res.data.appointment_id;
+          unpaid = id;
+          rememberPaying({ id: id, kind: 'booking', path: location.pathname, pk: B.ctx.stripe_publishable_key });
+          btn.textContent = 'Paying';
+          // The server's own amounts before any card is used: the client must
+          // have seen them, and the card field must be set up for them.
+          return API.summary(id).then(function (sr) {
+            var co = sr.ok && sr.data && sr.data.checkout;
+            if (co && typeof co.due_now_cents === 'number') {
+              var mode = co.kind === 'fee_payment' ? 'payment' : 'setup';
+              var taxMoved = typeof co.sales_tax_cents === 'number' && co.sales_tax_cents !== taxCents;
+              if (co.due_now_cents !== m.today || mode !== m.mode || taxMoved) {
+                B.checkout[f.serviceId] = co;
+                if (taxMoved) B.taxTold[taxKey(f)] = co.sales_tax_cents;
+                return release(id).then(function () { showReview(true, 'amount_changed'); });
+              }
+            } else if (!sr.ok && codeOf(sr) !== 'bad_request' && NO_CHARGE[codeOf(sr)]) {
+              return next(id, { kind: 'fail', code: codeOf(sr) });
+            }
+            unpaid = null; // from here the payment decides, never this page
+            return payAndSettle({ ctx: B.ctx, id: id, chooser: chooser, taxCents: taxCents }).then(function (r) { return next(id, r); });
+          });
+        });
+      }, function () { show('times_failed'); }).catch(function () {
+        if (unpaid) { next(unpaid, { kind: 'fail', code: 'network' }); return; }
+        show('network');
+      });
+    }
+    function moreDetails() {
+      reviewBox.hidden = true;
+      dropCard();
+      detailsBox.hidden = false;
+      newClientCard(detailsBox, function () { toReview(); });
+      reveal(detailsBox);
+    }
+
+    // ---- Step 6: "You're booked" ------------------------------------------
+    // hold: the service price hold still being placed, or null.
+    function booked(id, settling, hold) {
+      var card = document.getElementById('card');
+      var view = el('div', { id: 'bk-done', class: 'view bk-done' });
+      var h = el('h1', {}, [settling ? 'Almost ' : "You're ", el('em', { text: settling ? 'there.' : 'booked.' })]);
+      view.appendChild(el('div', { class: 'center' }, [el('p', { class: 'eyebrow', text: settling ? 'Finishing' : 'Confirmed' }), h]));
+      host.hidden = true;
+      Array.prototype.forEach.call(card.querySelectorAll('.view, #soon, #perks'), function (n) { if (n !== view) n.hidden = true; });
+      // Booking is over: the banner's held space goes, so no empty band sits
+      // above "You're booked" (the view is new and scrolled to, so nothing jumps).
+      if (window.BNSBanner && window.BNSBanner.release) { hideBanner(); window.BNSBanner.release(); }
+      card.insertBefore(view, card.firstChild);
+      reveal(view, h);
+      if (settling) view.appendChild(el('p', { class: 'sub center', text: "Your payment is still going through. We'll email you as soon as it's settled." }));
+      var wait1 = el('div', { class: 'bk-box', 'aria-hidden': 'true' }, [el('div', { class: 'ph bk-ph-field' })]);
+      view.appendChild(wait1);
+      if (hold) hold.then(function (refused) { if (refused) view.insertBefore(holdRefusedNote(id), view.children[1] || null); });
+      API.booking(id).then(function (res) {
+        view.removeChild(wait1);
+        confirmation(view, res.ok && res.data ? res.data : null, id, B.me && B.me.state);
+      });
+    }
+
+    // ---- The banner never shows during booking ---------------------------
+    function hideBanner() {
+      if (window.BNSBanner && window.BNSBanner.hideForBooking) window.BNSBanner.hideForBooking();
+    }
+
+    // ---- Go -------------------------------------------------------------
+    // The rule table is read beside the context, never in front of it.
+    var skinRules = C.loadWebSkinRules();
+    return API.context({ handle: page.handle, shopHandle: page.shopHandle, proHandle: page.proHandle }).then(function (res) {
+      if (!res.ok) throw new Error('context');
+      if (!res.data || res.data.enabled !== true) {
+        var why = res.data && res.data.why;
+        return { message: (why && why.message) || null };
+      }
+      B.ctx = res.data;
+      setTerms(B.ctx);
+      if (!isShop) {
+        B.places = Array.isArray(B.ctx.locations) && B.ctx.locations.length ? B.ctx.locations : B.ctx.location ? [B.ctx.location] : [];
+        var openPlaces = B.places.filter(function (p) { return p.open !== false; });
+        if (openPlaces.length) B.places = openPlaces;
+        B.place = B.places.filter(function (p) { return B.ctx.location && p.id === B.ctx.location.id; })[0] || B.places[0] || null;
+        if (!(B.ctx.services || []).length) return { message: words('not_taking_bookings') };
+      }
+      return skinRules.then(skinFilter).then(go);
+    }).then(function (ok) { if (ok !== true) removePanel(); return ok; }, function (e) { removePanel(); throw e; });
+    function removePanel() { if (panel.parentNode) panel.parentNode.removeChild(panel); }
+    // Back after a reload in the middle of paying (or a bank's page that never
+    // came back): the server says how that payment ended before anything else.
+    function unfinished() {
+      var p = readJson('session', PAYING_KEY);
+      if (!p || p.kind !== 'booking' || p.path !== location.pathname || !p.id || !session) return Promise.resolve(false);
+      return settleAgain(B.ctx, p.id).then(function (r) { return r.kind === 'fail' ? letGo(p.id, r) : r; }).then(function (r) {
+        if (r.kind === 'booked' || r.kind === 'settling') {
+          rememberPaying(null);
+          writeJson('session', CHECKOUT_KEY + ':' + location.pathname, null);
+          booked(p.id, r.kind === 'settling');
+          return true;
+        }
+        if (r.kind === 'gone' || r.kind === 'fail') { rememberPaying(null); return false; }
+        // Still not known: say so, and never offer the same time twice.
+        panel.hidden = false;
+        detailsBox.hidden = false;
+        var btn = el('button', { type: 'button', class: 'btn btn--gold btn--block' });
+        var err = el('p', { class: 'bk-err', role: 'alert' });
+        clear(detailsBox).appendChild(btn);
+        detailsBox.appendChild(err);
+        checkingNote(B.ctx, p.id, r.code, btn, err, function (r2) {
+          rememberPaying(null);
+          if (r2.kind === 'booked' || r2.kind === 'settling') { booked(p.id, r2.kind === 'settling'); return; }
+          if (r2.kind === 'fail') API.release(p.id);
+          btn.parentNode.removeChild(btn);
+          err.textContent = words(r2.code);
+        });
+        return true;
+      });
+    }
+    function go() {
+      drawRest();
+      services = wireServices();
+      applyPriceDisplay();
+      taxReady().then(applyPriceDisplay);
+      if (session) loadMe();
+      // The gold button starts booking in place (section 2): the only service's
+      // times, or the services themselves.
+      function goldTap() {
+        if (services.length === 1 && services[0].li) { pick(services[0], services[0].li); reveal(services[0].li); }
+        else reveal(list);
+      }
+      if (gold) gold.addEventListener('click', function (e) { e.preventDefault(); goldTap(); });
+      return unfinished().then(function (busy) {
+        if (busy) return true;
+        // Back after a reload (switching to Mail inside Instagram can reload the page).
+        var again = B.saved.svc && services.filter(function (s) { return s.key === B.saved.svc; })[0];
+        // A saved service that is now left out is never put back.
+        if (B.restore && !(again && again.li)) B.restore = null;
+        var tapped = page.firstLi && services.filter(function (s) { return s.li === page.firstLi; })[0];
+        if (tapped) pick(tapped, tapped.li);
+        else if (again && again.li) pick(again, again.li);
+        else if (page.firstGold || (page.firstLi && page.firstLi.hidden)) goldTap();
+        return true;
+      });
+    }
+  }
+
+  window.BNSBook = { start: start, shared: shared };
+})();

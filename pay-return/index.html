@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.stripe.com; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Your payment on BookNStyle</title>
+<meta name="theme-color" content="#0A0B11">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/img/mark.png">
+<!--
+  Where a bank's full-page check comes back to (web plan, phase 3):
+  https://app.booknstyle.com/pay-return/?payment_intent=...&redirect_status=...
+  (or setup_intent=...). Some banks and in-app browsers open the check as a
+  whole page instead of a pop-up; Stripe then sends the client here. The
+  page asks our server how the payment stands (web-booking-pay 'resume', or
+  'update_card_resume' for a new card) and says so. Not under /book/, so an
+  installed app never takes the link over. The server's own return address
+  (WEB_PAY_RETURN_URL, default this page) and the card field's are the same.
+  No inline script; it must not link to the billing pages.
+-->
+<link rel="preload" href="/assets/webfonts/ibarra-real-nova-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/editorial.css">
+<link rel="stylesheet" href="/assets/booking/booking.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://booknstyle.com/" aria-label="BookNStyle home">
+      <img src="/img/mark.png" alt="">
+      <span>BookNStyle</span>
+      <i></i>
+    </a>
+  </header>
+  <main>
+    <section class="card" id="payret" aria-live="polite">
+      <div class="loading" id="payret-loading" aria-label="Loading">
+        <div class="ph" style="width:62%;height:30px;margin:0 auto 14px;border-radius:999px;background:rgba(245,244,238,.07)"></div>
+        <div class="ph" style="width:44%;height:14px;margin:0 auto;border-radius:999px;background:rgba(245,244,238,.07)"></div>
+      </div>
+    </section>
+    <footer>
+      <a href="https://legal.booknstyle.com/terms/">Terms</a> ·
+      <a href="https://legal.booknstyle.com/privacy/">Privacy</a> ·
+      <a href="https://legal.booknstyle.com/health-data/">Consumer Health Data Privacy Policy</a> ·
+      <a href="https://legal.booknstyle.com/support/">Support</a> ·
+      © BookNStyle LLC
+    </footer>
+  </main>
+  <script src="/assets/booking/visit-config.js"></script>
+  <script src="/assets/booking/core.js"></script>
+  <script src="/assets/booking/booking.js"></script>
+  <script src="/assets/booking/pay-return.js"></script>
+</body>
+</html>

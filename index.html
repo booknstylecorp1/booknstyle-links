@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XJnI4Y5hUj7M8jerdHpRQMuHUwIaIRc5mgGP5tMiMmw='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ebrxekhmlxlccuvcwiwb.supabase.co; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/rpc/; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-/lvkfB+Np36f3nCU6AVdl5C1VOhKZLLRO9viw6uV9WA='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -178,6 +178,57 @@
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   #shop-pro-at a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 
+  /* The slide-down "get the app" banner (web plan section 3, decisions 2
+     and 3). It sits in the lockup's place, in the page (never pinned over
+     it), so it scrolls away and never covers the Book button or a field.
+     Its space is held only once the switch has answered yes for this page,
+     while the card is still being drawn, so nothing jumps when it slides in
+     and a page with web booking off never moves. */
+  .top { display: grid; }
+  .top > .brand, .top > .bn { grid-area: 1 / 1; justify-self: center; align-self: start; }
+  .brand { transition: opacity .45s var(--ease-out), visibility .45s; }
+  .bn { display: none; }
+  .bn-reserve .bn { display: flex; visibility: hidden; opacity: 0; transform: translateY(-14px); transition: opacity .45s var(--ease-out), transform .45s var(--ease-out), visibility 0s .45s; }
+  .bn-on .bn { visibility: visible; opacity: 1; transform: none; transition: opacity .5s var(--ease-out), transform .5s var(--ease-out), visibility 0s; }
+  .bn-on .brand { opacity: 0; visibility: hidden; }
+  .bn {
+    position: relative; z-index: 2; width: 100%; max-width: 448px; margin: 0 auto; text-align: left;
+    flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px;
+    border-radius: 20px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(29, 32, 56, .86), rgba(22, 24, 43, .94));
+    box-shadow: 0 24px 50px -24px rgba(0, 0, 0, .75);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  /* The B mark in its glass pill, as in the app (owner, Dec 5 2026: the logo always sits in its pill) */
+  .bn-pill {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(245, 244, 238, .10), rgba(245, 244, 238, .03));
+    border: 1px solid rgba(245, 244, 238, .16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 10px 24px -14px rgba(0, 0, 0, .7);
+  }
+  .bn-pill img { width: 26px; height: auto; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .45)); }
+  .bn-text { flex: 1 1 180px; min-width: 0; }
+  .bn-h { margin: 0; font: 400 18px/1.2 var(--serif); letter-spacing: -.01em; color: var(--text); text-wrap: balance; }
+  .bn-h em { font-style: italic; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
+  .bn-line { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+  .bn-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .bn-get { min-height: 44px; padding: 0 18px; font-size: 14px; }
+  .bn-x { min-height: 44px; padding: 0 10px; border: 0; background: none; cursor: pointer; color: var(--text-3); font: 500 13px var(--sans); }
+  .bn-x:hover { color: var(--champ-l); }
+  @media (max-width: 379px) {
+    .bn-actions { flex: 1 0 100%; justify-content: space-between; margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bn-reserve .bn { transform: none; transition: opacity .3s linear, visibility 0s .3s; }
+    .bn-on .bn { transition: opacity .3s linear, visibility 0s; }
+    .brand { transition: opacity .3s linear, visibility .3s; }
+  }
+  /* A bookable service (web booking on): the whole row is the button */
+  .bk-ready .services li { cursor: pointer; }
+
+  .bk-all { display: block; margin: 10px auto 0; min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--champ-l); font: 600 14px var(--sans); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+  .bk-all:disabled { opacity: .6; cursor: default; }
+
   /* Each view fades in once it's ready (R25) */
   .view, .soon, .stores, .perks { animation: rise .55s var(--ease-out) both; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -231,6 +282,17 @@
       <span>BookNStyle</span>
       <i></i>
     </a>
+    <section class="bn" id="bn" aria-labelledby="bn-h" hidden>
+      <span class="bn-pill" aria-hidden="true"><img src="/img/mark.png" alt=""></span>
+      <div class="bn-text">
+        <h2 class="bn-h" id="bn-h">BookNStyle is even <em>better</em> in the app.</h2>
+        <p class="bn-line">Your details saved, reminders on time, and rebooking in a tap.</p>
+      </div>
+      <div class="bn-actions">
+        <a class="btn btn--gold bn-get" id="bn-get" href="#stores" rel="noopener">Get the app</a>
+        <button type="button" class="bn-x" id="bn-x">Continue here</button>
+      </div>
+    </section>
   </header>
 
   <main>
@@ -349,6 +411,8 @@
   var PHOTO_PREFIX = SUPABASE_URL + '/storage/v1/object/public/';
 
   function $(id) { return document.getElementById(id); }
+  // Settings the booking files read (assets/booking/booking.js).
+  window.BNSConfig = { supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_PUBLISHABLE_KEY };
   function show(id) { $(id).hidden = false; }
   function hide(id) { $(id).hidden = true; }
 
@@ -382,6 +446,205 @@
     };
   // The store for this phone; '' on a computer.
   var phoneStore = isIOS ? storeLink('appStore') : isAndroid ? storeLink('googlePlay') : '';
+
+  // ---- Booking right here (web plan, phase 3) --------------------------
+  // The web booking switch lives in the database (server change 9:
+  // web_booking_open, on for one test pro first, off in seconds). Until it
+  // answers true for this page, nothing below changes the page: the gold
+  // button gets the app as before and the banner never shows.
+  //
+  // The banner (section 3, decisions 2 and 3): only on phones, inside
+  // Instagram, TikTok, Facebook, Snapchat and other in-app browsers, in
+  // Android browsers and in Chrome on iPhone. Never in Safari on iPhone
+  // (Apple's own banner is there: no two banners) and never on computers
+  // (the store badges below are the way in). First view only, never during
+  // booking. Hidden 30 days after "Continue here", and for the rest of the
+  // visit after "Get the app". Storage blocked: it still works for the page.
+  // From here to "end of the banner rules": scripts/booking-guard.test.mjs
+  // runs this block and checks each browser.
+  var IN_APP = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|TikTok|musical_ly|Bytedance|BytedanceWebview|Snapchat|Pinterest|LinkedInApp|Twitter|Line\/|GSA\/|DuckDuckGo\/\d|\bwv\b/;
+  function bannerKind(agent, touchPoints) {
+    var android = /android/i.test(agent);
+    var ios = /iPhone|iPad|iPod/i.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1);
+    if (!android && !ios) return 'none';
+    var inApp = IN_APP.test(agent);
+    if (ios && !inApp && /Version\/[\d.]+.*Safari\//.test(agent) && !/CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser/.test(agent)) return 'none';
+    return android ? (inApp ? 'android-in-app' : 'android-browser') : (inApp ? 'ios-in-app' : 'ios-browser');
+  }
+  var BANNER_HIDE_MS = 30 * 24 * 3600 * 1000;
+  function bannerHidden(now, dismissedAt, gotApp) {
+    return gotApp === '1' || (dismissedAt > 0 && now - dismissedAt < BANNER_HIDE_MS);
+  }
+  // ---- end of the banner rules
+  function stored(kind, key, value) {
+    try {
+      var st = kind === 'local' ? window.localStorage : window.sessionStorage;
+      if (value === undefined) return st.getItem(key);
+      if (value === null) st.removeItem(key); else st.setItem(key, value);
+    } catch (e) { /* storage blocked: this page only */ }
+    return null;
+  }
+  var BANNER = bannerKind(ua, navigator.maxTouchPoints || 0);
+  var phoneBooking = false;
+  var bannerOff = BANNER === 'none' || bannerHidden(Date.now(), Number(stored('local', 'bns-banner-continue')) || 0, stored('session', 'bns-banner-got'));
+  var html = document.documentElement;
+  // Where "Get the app" goes (section 4.2): the pro's page in the app where
+  // a phone can open it, else the store, with the pro's handle as Google
+  // Play's install referrer (never the clipboard). An iPhone in-app browser
+  // tries the app first only once that host passed a real-phone test.
+  var IOS_OPEN_APP_HOSTS = [];
+  var PLAY_ID = 'com.booknstyle.app';
+  // The app knows /book/ links, so a /@name address goes to it as /book/name.
+  // A friend's code on the address (?f=) goes along.
+  function appLink(where) {
+    var path = location.pathname;
+    var pair2 = path.match(/^\/book\/([^/]+)\/([^/]+)\/?$/i);
+    var one = path.match(/^\/(?:book\/|@|%40)([^/]+)\/?$/i);
+    var who = pair2 ? pair2[1].toLowerCase() : one ? (cleanHandle(one[1]) || '') : '';
+    var friend = friendQuery();
+    var appPath = '/book/' + who + (pair2 ? '?shopPro=' + encodeURIComponent(pair2[2]) + friend.replace('?', '&') : friend);
+    var play = storeLink('googlePlay');
+    if (isAndroid && play) {
+      var ref = play + (play.indexOf('?') < 0 ? '?' : '&') + 'referrer=' + encodeURIComponent('utm_source=web_' + where + '&utm_campaign=' + who);
+      if (BANNER === 'android-browser') {
+        return 'intent://app.booknstyle.com' + appPath + '#Intent;scheme=https;package=' + PLAY_ID + ';S.browser_fallback_url=' + encodeURIComponent(ref) + ';end';
+      }
+      return ref;
+    }
+    return phoneStore || '';
+  }
+  window.BNSStore = { appLink: appLink };
+  var banner = {
+    show: function () {
+      if (bannerOff || !LIVE) return;
+      var get = $('bn-get');
+      var link = appLink('banner');
+      if (link) get.href = link; else get.removeAttribute('href');
+      html.classList.add('bn-reserve');
+      show('bn');
+      // A second soft beat after the card rises (about half a second).
+      setTimeout(function () { if (!bannerOff) html.classList.add('bn-on'); }, 520);
+      $('bn-x').addEventListener('click', function () {
+        bannerOff = true;
+        stored('local', 'bns-banner-continue', String(Date.now()));
+        html.classList.remove('bn-on');
+        // The button is going away: keyboard and VoiceOver carry on from the
+        // card's first heading, never from the top of the page.
+        var heads = document.querySelectorAll('#card h1');
+        for (var i = 0; i < heads.length; i++) {
+          if (heads[i].offsetParent === null) continue;
+          heads[i].setAttribute('tabindex', '-1');
+          try { heads[i].focus({ preventScroll: true }); } catch (e) { heads[i].focus(); }
+          break;
+        }
+      });
+      get.addEventListener('click', function () {
+        bannerOff = true;
+        stored('session', 'bns-banner-got', '1');
+      });
+    },
+    // Never during booking: once a time is chosen it goes (its space stays, so nothing jumps).
+    hideForBooking: function () { bannerOff = true; html.classList.remove('bn-on'); },
+    // Booking is over: give the space back.
+    release: function () { if (!html.classList.contains('bn-on')) html.classList.remove('bn-reserve'); }
+  };
+  window.BNSBanner = banner;
+
+  // Loads the booking files once (from this site only), then starts booking
+  // in place. `first`: the service the client tapped, or the gold button.
+  var bookingFiles = null;
+  function loadBooking() {
+    if (bookingFiles) return bookingFiles;
+    var css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = '/assets/booking/booking.css';
+    document.head.appendChild(css);
+    function script(src) {
+      return new Promise(function (resolve, reject) {
+        var t = document.createElement('script');
+        t.src = src;
+        t.onload = resolve;
+        t.onerror = reject;
+        document.head.appendChild(t);
+      });
+    }
+    bookingFiles = script('/assets/booking/core.js').then(function () { return script('/assets/booking/booking.js'); });
+    return bookingFiles;
+  }
+  function bookingOn(page) {
+    var list = page.kind === 'shop' ? $('shop-menu') : $('services');
+    var gold = page.kind === 'shop' ? $('shop-book') : $('pro-book');
+    html.classList.add('bk-ready');
+    healthLink();
+    // On phones the banner (or, in Safari on iPhone, Apple's own banner) is
+    // the one app invitation; on computers the store badges below are.
+    phoneBooking = isIOS || isAndroid;
+    // Back in the middle of booking (below): the banner never shows during booking.
+    var resuming = !!stored('session', 'bns-web-checkout:' + location.pathname);
+    if (resuming) banner.hideForBooking(); else banner.show();
+    var started = false;
+    var note = $(page.kind === 'shop' ? 'shop-note' : 'pro-note');
+    // The card names a pro's first three services: the rest of the menu opens
+    // right here too.
+    var all = null;
+    if (page.kind === 'pro' && list.children.length >= 3) {
+      all = document.createElement('button');
+      all.type = 'button';
+      all.className = 'bk-all';
+      all.textContent = 'See all services';
+      list.parentNode.insertBefore(all, list.nextSibling);
+      all.addEventListener('click', function () { begin(null, true); });
+    }
+    function begin(firstLi, fromGold) {
+      if (started) return;
+      started = true;
+      note.textContent = '';
+      if (all) all.disabled = true;
+      page.firstLi = firstLi || null;
+      page.firstGold = !!fromGold;
+      gold.setAttribute('aria-busy', 'true');
+      loadBooking().then(function () {
+        return window.BNSBook.start(page);
+      }).then(function (ok) {
+        gold.removeAttribute('aria-busy');
+        if (all && all.parentNode) all.parentNode.removeChild(all);
+        if (ok === true) { list.removeEventListener('click', onList, true); gold.removeEventListener('click', onGold, true); return; }
+        // Not open on the web after all: the app, as before, and why.
+        note.textContent = (ok && ok.message) || "Booking on the web isn't open for this page right now. You can book in the app.";
+        $(page.kind === 'shop' ? 'shop-book-label' : 'pro-book-label').textContent = 'Get the app';
+        if (phoneStore) gold.href = phoneStore; else gold.href = '#stores';
+        list.removeEventListener('click', onList, true);
+        gold.removeEventListener('click', onGold, true);
+      }, function () {
+        gold.removeAttribute('aria-busy');
+        started = false;
+        if (!window.BNSBook) bookingFiles = null;
+        if (all) all.disabled = false;
+        note.textContent = "We couldn't load the open times. Check your connection and tap again.";
+      });
+    }
+    function onList(e) {
+      var li = e.target.closest ? e.target.closest('li') : null;
+      if (!li || started) return;
+      begin(li, false);
+    }
+    function onGold(e) {
+      e.preventDefault();
+      begin(null, true);
+    }
+    list.addEventListener('click', onList, true);
+    gold.addEventListener('click', onGold, true);
+    for (var i = 0; i < list.children.length; i++) {
+      list.children[i].setAttribute('role', 'button');
+      list.children[i].setAttribute('tabindex', '0');
+      list.children[i].addEventListener('keydown', function (e) {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); }
+      });
+    }
+    // Back after a reload in the middle of booking (Instagram's browser can
+    // reload when the client switches to Mail for the code).
+    if (resuming) begin(null, false);
+  }
 
   // ---- Store badges: the store for this phone first; links once live ----
   var STORE_LABELS = { appStore: 'Download on the App Store', googlePlay: 'Get it on Google Play' };
@@ -436,7 +699,7 @@
       $('soon').textContent = SOON.badges;
       show('soon');
     }
-    show('stores');
+    if (!phoneBooking) show('stores');
     show('perks');
   }
 
@@ -588,7 +851,7 @@
     });
   }
 
-  function showPro(card, handle, display) {
+  function showPro(card, handle, display, webOpen) {
     var name = card.name || handle;
     // All-in only where a state law asks for it (owner, Dec 12 2026): the
     // visitor's state is unknown here, so the pro's state decides
@@ -656,7 +919,7 @@
     }
 
     var list = $('services');
-    (card.services || []).forEach(function (s) {
+    var addService = function (s) {
       var li = document.createElement('li');
       var left = document.createElement('span');
       left.className = 'svc-name';
@@ -671,6 +934,8 @@
       var right = document.createElement('span');
       right.className = 'svc-price';
       right.textContent = price(s.price_cents + (allIn ? fee : 0));
+      // The service's own price, for the booking files (decision 13).
+      li.setAttribute('data-cents', String(Number(s.price_cents) || 0));
       if (allIn && fee) {
         var inc = document.createElement('span');
         inc.className = 'svc-fee';
@@ -680,7 +945,9 @@
       li.appendChild(left);
       li.appendChild(right);
       list.appendChild(li);
-    });
+      return li;
+    };
+    (card.services || []).forEach(function (s) { addService(s); });
     if (list.children.length) show('services');
 
     // Not bookable yet: says so in its own box, once launched. Before launch
@@ -713,6 +980,13 @@
       // Before launch: join the waitlist, tagged with this pro's link.
       btn.href = waitlistUrl({ role: 'client', utm_source: 'pro_link', utm_campaign: current });
       note.textContent = SOON.line + " Join the list and we'll email you the day you can book " + who + '.';
+    } else if (webOpen && !notOpen) {
+      // Booking right here (web plan, section 2): the gold button starts
+      // booking in place. No clipboard copy, no "@handle" line, one button.
+      $('pro-book-label').textContent = 'Book with ' + who;
+      btn.href = '#services';
+      note.textContent = '';
+      bookingOn({ kind: 'pro', handle: current, card: card, display: display, allIn: allIn, addService: addService });
     } else {
       // Launched: "Book with <name>" opens the store for this phone (on a
       // computer, the badges below) and copies the handle for sign-up,
@@ -899,7 +1173,7 @@
     return null;
   }
 
-  function showShop(page, handle, proHandle, resolvedId) {
+  function showShop(page, handle, proHandle, resolvedId, webOpen) {
     var shop = page.shop;
     var name = String(shop.name || '').trim() || handle;
     var current = shop.handle && HANDLE_PATTERN.test(shop.handle) ? shop.handle : handle;
@@ -998,6 +1272,7 @@
       var own = offerOf(m);
       if (pro && !own) return;
       var li = document.createElement('li');
+      li.setAttribute('data-svc', String(m.shop_service_id));
       var left = document.createElement('span');
       left.className = 'svc-name';
       left.textContent = m.name;
@@ -1105,7 +1380,14 @@
     var btn = $('shop-book');
     var note = $('shop-note');
     if (LIVE) openInApp(btn, current);
-    if (pro) {
+    var webBook = !!(webOpen && LIVE && taking && (pro || !proHandle) && menu.children.length);
+    if (webBook) {
+      // Booking right here: shop links lose the "open this link again" line (section 2.2).
+      $('shop-book-label').textContent = pro ? 'Book with ' + buttonName(proName) : name.length <= 24 ? 'Book at ' + name : 'Book now';
+      btn.href = '#shop-menu';
+      note.textContent = '';
+      bookingOn({ kind: 'shop', handle: current, shopHandle: current, proHandle: pro ? proCurrent : null, shopPage: page, linkedPro: pro, allIn: allIn });
+    } else if (pro) {
       var who = buttonName(proName);
       if (!LIVE) {
         btn.href = waitlistUrl({ role: 'client', utm_source: 'shop_pro_link', utm_campaign: current, utm_content: proCurrent });
@@ -1309,6 +1591,31 @@
       .then(function (res) { return res.ok ? res.json() : null; })
       .catch(function () { return null; });
   }
+  // The health data policy, in the footer after Support.
+  function healthLink() {
+    var support = document.querySelector('footer a[href="https://legal.booknstyle.com/support/"]');
+    if (!support || document.getElementById('bk-health-link')) return;
+    var a = document.createElement('a');
+    a.id = 'bk-health-link';
+    a.href = 'https://legal.booknstyle.com/health-data/';
+    a.textContent = 'Consumer Health Data Privacy Policy';
+    support.parentNode.insertBefore(document.createTextNode(' \u00b7 '), support.nextSibling);
+    support.parentNode.insertBefore(a, support.nextSibling.nextSibling);
+  }
+  // The web booking switch for a handle (server change 9). Anything but a
+  // plain true (an older server, a network error, no answer in 2.5 seconds)
+  // is off, and the page stays as it is without web booking.
+  function webOpenFor(h) {
+    if (!LIVE) return Promise.resolve(false);
+    return Promise.race([
+      rpc('web_booking_open', { p_handle: h }).then(function (v) { return v === true; }),
+      new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 2500); })
+    ]);
+  }
+  // With web booking on: the web copy of a first view read, else what the page has.
+  function webCopy(name, h, have) {
+    return rpc(name + '_web', { p_handle: h }).then(function (v) { return v || have; });
+  }
   function cleanHandle(raw) {
     try { return decodeURIComponent(raw).replace(/^@/, '').toLowerCase(); } catch (e) { return null; }
   }
@@ -1328,13 +1635,20 @@
     var proHandle = cleanHandle(pair[2]);
     if (!shopHandle || !proHandle || shopHandle === 'app' || !HANDLE_PATTERN.test(shopHandle) || !HANDLE_PATTERN.test(proHandle)
         || TEST_SHOP_HANDLE.test(shopHandle)) { showGeneric(true); return; }
+    var shopOpen = webOpenFor(shopHandle);
+    var drawShop = function (shopPage, id) {
+      return shopOpen.then(function (open) {
+        if (!open) { showShop(shopPage, shopHandle, proHandle, id); return; }
+        return webCopy('get_shop_page', shopHandle, shopPage).then(function (sp) { showShop(sp, shopHandle, proHandle, id, true); });
+      });
+    };
     rpc('get_shop_page', { p_handle: shopHandle }).then(function (shopPage) {
       if (!(shopPage && shopPage.shop && shopPage.shop.id)) { openHandle(shopHandle); return; }
       var team = Array.isArray(shopPage.team) ? shopPage.team : [];
-      if (shopPage.shop.taking_bookings !== true || linkedPro(team, proHandle, null)) { showShop(shopPage, shopHandle, proHandle, null); return; }
+      if (shopPage.shop.taking_bookings !== true || linkedPro(team, proHandle, null)) return drawShop(shopPage, null);
       // Not a current handle: an old one (040) still finds the pro.
       return rpc('resolve_handle', { p_handle: proHandle }).then(function (id) {
-        showShop(shopPage, shopHandle, proHandle, typeof id === 'string' ? id : null);
+        return drawShop(shopPage, typeof id === 'string' ? id : null);
       });
     }).catch(function () { showGeneric(false); });
     return;
@@ -1345,6 +1659,7 @@
   openHandle(handle);
 
   function openHandle(handle) {
+  var open = webOpenFor(handle);
   fetch(SUPABASE_URL + '/rest/v1/rpc/get_pro_invite_card', {
     method: 'POST',
     headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
@@ -1360,7 +1675,12 @@
         })
           .then(function (res) { return res.ok ? res.json() : null; })
           .catch(function () { return null; })
-          .then(function (display) { showPro(card, handle, display); });
+          .then(function (display) {
+            return open.then(function (o) {
+              if (!o) { showPro(card, handle, display); return; }
+              return webCopy('get_pro_invite_card', handle, card).then(function (c) { showPro(c, handle, display, true); });
+            });
+          });
       }
       // No pro: is it a shop's link (119)? While shops are switched off, or
       // before 119 is applied, this answers null or 404, and the page goes
@@ -1373,7 +1693,12 @@
         .then(function (res) { return res.ok ? res.json() : null; })
         .catch(function () { return null; }))
         .then(function (shopPage) {
-          if (shopPage && shopPage.shop && shopPage.shop.id) { showShop(shopPage, handle); return; }
+          if (shopPage && shopPage.shop && shopPage.shop.id) {
+            return open.then(function (o) {
+              if (!o) { showShop(shopPage, handle); return; }
+              return webCopy('get_shop_page', handle, shopPage).then(function (sp) { showShop(sp, handle, null, null, true); });
+            });
+          }
           // No pro yet: is the name held on the waitlist? Before 055 is applied
           // this answers 404, and the page says "couldn't find" as before.
           return fetch(SUPABASE_URL + '/rest/v1/rpc/waitlist_handle_is_held', {

@@ -56,6 +56,10 @@ jobs:
       - run: node --test scripts/shop-pro-links.test.mjs
       # The reset email's browser page (book/app.html): the token is used only on save.
       - run: node --test scripts/reset-page.test.mjs
+      # Booking right on the page (web plan, phase 3): text only, cards only,
+      # no wallets, the app's payment functions never called, the banner's
+      # words and rules, and a CSP with no unsafe-inline (scripts/booking-guard.mjs).
+      - run: node --test scripts/booking-guard.test.mjs
       # Where ads for pros land (/get/, /get/pro/), and the @name links.
       - run: node --test scripts/pro-landing.test.mjs scripts/short-links.test.mjs
       # The Cloudflare Pages upload (cloudflare/README.md): the split, its
