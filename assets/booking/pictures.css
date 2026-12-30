@@ -36,7 +36,7 @@
 .pv-play { left: 50%; margin-left: -24px; }
 .pv-err { position: absolute; margin: 0; padding: 0 28px; max-width: 24em; text-align: center; font-size: 15px; color: var(--text-2); }
 .pv-sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pv.is-closing { animation: pv-out .22s ease-in both; pointer-events: none; }
+.pv.is-closing { animation: pv-out .22s ease-in both; }
 @media (min-width: 900px) {
   .pv-stage { left: 96px; right: 96px; }
   .pv-prev, .pv-next { bottom: auto; top: 50%; margin-top: -24px; }
@@ -54,5 +54,6 @@
 @keyframes pv-left { from { opacity: 0; transform: translateX(-48px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .pv, .pv.is-closing, .pv-media.from-right, .pv-media.from-left { animation: none; }
+  .pv.is-closing { opacity: 0; }
   .pv-media.is-smooth { transition: none; }
 }

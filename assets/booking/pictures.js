@@ -12,6 +12,8 @@
   'use strict';
   var MAX_ZOOM = 4;
   var TAP_ZOOM = 2.5;
+  // How long a closed picture still catches taps: the click of the tap that closed it, and a second tap.
+  var SHIELD_MS = 400;
   var open = null;
 
   function el(tag, attrs, kids) {
@@ -149,7 +151,7 @@
       else { v.pause(); box.classList.remove('is-loading'); }
     }
     function go(by) {
-      if (!many) return;
+      if (!many || closed) return;
       i = (i + by + items.length) % items.length;
       draw(by);
     }
@@ -262,6 +264,8 @@
       // One tap on a video plays or pauses it.
       if (video) tapTimer = setTimeout(function () { if (video) { wanted = video.paused; playOrPause(); } }, 330);
     }
+    // Closed, and still there for a moment (SHIELD_MS): a tap lands here and does nothing.
+    ['pointerdown', 'pointerup', 'click', 'dblclick'].forEach(function (n) { box.addEventListener(n, function (e) { if (closed) { e.preventDefault(); e.stopPropagation(); } }, true); });
     // A computer: a trackpad pinch or the wheel zooms.
     stage.addEventListener('wheel', function (e) { e.preventDefault(); if (media && !media.hidden) zoomTo(z.s * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0025)), e.clientX, e.clientY); }, { passive: false });
     // Safari's own pinch never zooms the page under it.
@@ -325,10 +329,11 @@
       if (video) { video.pause(); }
       others.forEach(function (n) { n.inert = false; if (!('inert' in HTMLElement.prototype)) n.removeAttribute('aria-hidden'); });
       root.classList.remove('pv-on');
+      // Not inert: an inert layer lets the closing tap's own click through to the service behind it.
       box.classList.add('is-closing');
-      box.inert = true;
+      box.setAttribute('aria-hidden', 'true');
       var gone = function () { if (box.parentNode) box.parentNode.removeChild(box); };
-      if (calm()) gone(); else setTimeout(gone, 240);
+      setTimeout(gone, SHIELD_MS);
       var still = function () { if (window.pageXOffset !== sx || window.pageYOffset !== sy) window.scrollTo(sx, sy); };
       if (from && document.contains(from)) from.focus({ preventScroll: true });
       still();

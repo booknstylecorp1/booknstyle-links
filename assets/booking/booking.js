@@ -682,8 +682,8 @@
   function newClientCard(container, onDone, have) {
     have = have || {};
     var box = clear(container);
-    var first = el('input', { id: 'bk-first', class: 'bk-input', autocomplete: 'given-name', required: true, value: have.first || '' });
-    var last = el('input', { id: 'bk-last', class: 'bk-input', autocomplete: 'family-name', required: true, value: have.last || '' });
+    var first = el('input', { id: 'bk-first', class: 'bk-input', autocomplete: 'given-name', maxlength: '50', required: true, value: have.first || '' });
+    var last = el('input', { id: 'bk-last', class: 'bk-input', autocomplete: 'family-name', maxlength: '50', required: true, value: have.last || '' });
     var state = el('select', { id: 'bk-state', class: 'bk-input', autocomplete: 'address-level1', required: true }, [el('option', { value: '', text: 'Choose your state' })]);
     C.US_STATES.forEach(function (s) { state.appendChild(el('option', { value: s[0], text: s[1] })); });
     if (have.state) state.value = have.state;
@@ -705,6 +705,8 @@
     btn.addEventListener('click', function () {
       err.hidden = true;
       if (!first.value.trim() || !last.value.trim()) { err.textContent = 'Please enter your first and last name.'; err.hidden = false; return; }
+      var wrong = nameProblem(first.value, 'first') ? first : nameProblem(last.value, 'last') ? last : null;
+      if (wrong) { err.textContent = nameProblem(wrong.value, wrong === first ? 'first' : 'last'); err.hidden = false; wrong.focus(); return; }
       if (!state.value) { err.textContent = 'Please choose your state.'; err.hidden = false; state.focus(); return; }
       if (!age.checked) { err.textContent = C.AGE_MISSING; err.hidden = false; age.focus(); return; }
       btn.disabled = true;
@@ -732,6 +734,14 @@
     if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(d) || /^.11/.test(d)) return null;
     return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6);
   }
+  // The server's own rule for a name (_shared/signinCode.ts cleanName): 1 to 50 characters, a letter in it, none of these signs.
+  var NAME_SIGNS = /[<>{}\[\]\\/@:;]|https?/i;
+  var LETTER = (function () { try { return new RegExp('\\p{L}', 'u'); } catch (e) { return /[A-Za-z\u00C0-\uFFFF]/; } })();
+  function nameProblem(v, which) {
+    v = String(v || '').replace(/\s+/g, ' ').trim();
+    if (!v) return 'Please enter your ' + which + ' name.';
+    return v.length <= 50 && LETTER.test(v) && !NAME_SIGNS.test(v) ? '' : 'Please enter your ' + which + ' name using letters.';
+  }
   var GUEST_TERMS = NEW_CLIENT_TERMS.replace('By continuing,', 'By booking,');
   // o: { typed (kept by the caller: first, last, email, phone, state, age), onType(), onCode() }
   function guestForm(o) {
@@ -756,15 +766,14 @@
     }
     function problem(name) {
       var v = String(typed[name] || '').trim();
-      if (name === 'first') return v ? '' : 'Please enter your first name.';
-      if (name === 'last') return v ? '' : 'Please enter your last name.';
+      if (name === 'first' || name === 'last') return nameProblem(v, name);
       if (name === 'email') return EMAIL.test(v) && v.length <= 254 ? '' : v ? words('bad_email') : 'Please enter your email.';
       if (name === 'phone') return usPhone(v) ? '' : v ? words('bad_phone') : 'Please enter your phone number.';
       if (name === 'state') return v ? '' : 'Please choose your state.';
       return typed.age === true ? '' : C.AGE_MISSING;
     }
-    var first = el('input', { id: 'bk-first', class: 'bk-input', name: 'given-name', autocomplete: 'given-name', autocapitalize: 'words', enterkeyhint: 'next', maxlength: '80', required: true, value: typed.first || '' });
-    var last = el('input', { id: 'bk-last', class: 'bk-input', name: 'family-name', autocomplete: 'family-name', autocapitalize: 'words', enterkeyhint: 'next', maxlength: '80', required: true, value: typed.last || '' });
+    var first = el('input', { id: 'bk-first', class: 'bk-input', name: 'given-name', autocomplete: 'given-name', autocapitalize: 'words', enterkeyhint: 'next', maxlength: '50', required: true, value: typed.first || '' });
+    var last = el('input', { id: 'bk-last', class: 'bk-input', name: 'family-name', autocomplete: 'family-name', autocapitalize: 'words', enterkeyhint: 'next', maxlength: '50', required: true, value: typed.last || '' });
     var email = el('input', { id: 'bk-email', class: 'bk-input', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'next', maxlength: '254', required: true, value: typed.email || '' });
     var phone = el('input', { id: 'bk-phone', class: 'bk-input', type: 'tel', name: 'tel', autocomplete: 'tel', inputmode: 'tel', enterkeyhint: 'done', maxlength: '40', required: true, value: typed.phone || '' });
     phone.addEventListener('blur', function () { var nice = usPhone(phone.value); if (nice) { phone.value = nice; typed.phone = nice; } });
@@ -2425,6 +2434,8 @@
           if (codeInstead(code)) { toCode({ why: whyCode(code, res), finish: true }); return; }
           if (code === 'bad_email' || code === 'bad_phone') { keepInView(ui.form().say(code === 'bad_email' ? 'email' : 'phone', words(code))); return; }
           if (code === 'policy_ack_invalid') { say('terms_changed'); return; }
+          // Something typed is not what the server takes, and it doesn't say what.
+          if (code === 'bad_request') { keepInView(ui.form().say('first', 'Please check your name and state.')); return; }
           say(res);
         });
       }, function () { refuse('times_failed'); }).catch(function () { idle(ui); say('network'); });
