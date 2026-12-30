@@ -483,6 +483,14 @@ test('a booking a pro made (?offer=): an iPhone gets the App Store on the gold b
   const mac = openPage({ search: '?offer=' + token, ua: MAC });
   assert.equal(mac.$('open').hidden, true);
   assert.equal(openPage({ search: '?offer=short' }).$('open').hidden, true);
+  // A booking text (?b=) and the emails' Open BookNStyle button.
+  for (const search of ['', '?b=abcdefghijklmnopqrstuv', '?return=auth-callback']) {
+    const plain = openPage({ search });
+    assert.equal(plain.$('open').href, 'https://apps.apple.com/app/id6813224710');
+    assert.equal(plain.$('note').text, 'Already have the app? Open BookNStyle');
+    assert.match(openPage({ search, ua: ANDROID }).$('open').href, /^intent:/);
+    assert.equal(openPage({ search, ua: MAC }).$('open').hidden, true);
+  }
   const join = openPage({ search: '?join=' + 'b'.repeat(64) });
   assert.equal(join.$('open').href, 'https://apps.apple.com/app/id6813224710');
   assert.equal(join.$('note').children[0].href, 'booknstyle://shop/join/' + 'b'.repeat(64));

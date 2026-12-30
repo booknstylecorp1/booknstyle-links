@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-hdmVb1FEumhDbV16mlxZEF9+wi3Q3wOVMZ7sy7m8/58='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.3/dist/umd/supabase.js 'sha256-43fJtD7Z9a1nNawg+sP1ReqLjAQ0nYtbJEChUj5rtOg='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -348,6 +348,10 @@
     // Chrome opens the app from an intent: link, and goes to Google Play
     // when it isn't installed. An empty path opens the app's home screen.
     $('open').href = 'intent://#Intent;scheme=booknstyle;package=com.booknstyle.app;end';
+  } else if (storeFirst(false, 'Open BookNStyle')) {
+    // The links in texts and emails land here on an iPhone without the app
+    // (Dec 30 2026): the App Store on the gold button, never a dead address.
+    setTitle('Get the ', 'app');
   }
 
   function setTitle(before, accentWord) {
