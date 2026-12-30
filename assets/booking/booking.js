@@ -1902,7 +1902,7 @@
         if (go) times.appendChild(go);
         return;
       }
-      if (!byPage) { remember(); stripeReady().catch(function () { /* asked again by the card step */ }); } // the card box opens sooner
+      if (!byPage) remember();
       return loadDays(times);
     }
 
@@ -2168,6 +2168,7 @@
       B.toTimes = false;
       remember();
       API.count('time_chosen');
+      stripeReady().catch(function () { /* asked again by the card step */ }); // never before a time; the card box opens sooner
       hideBanner();
       panel.hidden = false;
       if (cta) cta.hidden = true;
