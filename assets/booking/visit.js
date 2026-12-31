@@ -236,7 +236,7 @@
   function moveNote(b) {
     var note = b.reschedule_note || 'To move this booking, open it in the BookNStyle app.';
     if (note === 'Please contact your pro to make changes.') {
-      note = (new Date(b.start_at).getTime() - Date.now() > 7 * 86400000 ? 'To move this booking, message ' : "It's too close to your visit to move it online. Message ") + (b.pro_name || 'your pro') + ' in the app.';
+      note = (new Date(b.start_at).getTime() - Date.now() > 7 * 86400000 ? "This booking can't be moved online. Message " : "It's too close to your visit to move it online. Message ") + (b.pro_name || 'your pro') + ' in the app.';
     }
     var app = /[Mm]essage .+ in the app\.$/.test(note) ? S.appLine('Download the app') : null;
     return [el('p', { class: 'bk-help', text: note })].concat(app ? [app] : []);
