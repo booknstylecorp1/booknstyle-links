@@ -287,16 +287,17 @@ a.bk-link { display: inline-flex; align-items: center; }
 .vs-said:focus { outline: none; }
 .bk-box + .bk-cardnote { margin-top: 14px; }
 .vs-time { background: linear-gradient(180deg, rgba(200, 149, 106, .13), rgba(200, 149, 106, .04)); border-color: var(--line); scroll-margin-top: 16px; }
-.vs-time .bk-h3 { margin: 0 0 14px; }
+.vs-time .bk-h3 { margin: 0 0 14px; text-wrap: balance; }
 .vs-was { margin: 0; font-size: 14px; color: var(--text-2); }
 .vs-new { margin: 6px 0 0; font: 400 25px/1.2 var(--serif); letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
 .vs-new span { color: var(--champ-l); }
 .vs-reason { margin: 12px 0 0; font: italic 400 18px/1.4 var(--serif); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .vs-time .btn + .btn { margin-top: 10px; }
-.vs-actions .bk-applink { justify-self: center; }
+.vs-actions .bk-help + .bk-applink { justify-self: start; margin-top: -14px; padding: 0; }
 
 .vs-review { text-align: center; }
 .vs-review .bk-lead { margin-bottom: 0; }
+.vs-review .btn { margin-top: 14px; }
 .vs-review .bk-label, .vs-review .bk-err { text-align: left; }
 .vs-stars { display: flex; justify-content: center; margin: 10px 0 0; }
 .vs-star { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 50px; height: 50px; border-radius: 50%; }
