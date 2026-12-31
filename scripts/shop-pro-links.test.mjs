@@ -83,7 +83,7 @@ test('the booking page: the address, the About texts as text, team names to thei
   const page = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.equal(page, readFileSync(path.join(ROOT, '404.html'), 'utf8'), '404.html is the same page');
   assert.ok(page.includes("location.pathname.match(/^\\/book\\/([^/]+)\\/([^/]+)\\/?$/i)"), 'reads /book/<shop>/<pro>');
-  assert.ok(page.includes("rpc('resolve_handle', { p_handle: proHandle })"), 'an old pro handle is asked once');
+  assert.ok(page.includes("firstRead('resolve_handle', { p_handle: proHandle })"), 'an old pro handle is asked once');
   assert.ok(page.includes("n.setAttribute('href', '/book/' + current + '/' + p.handle)"), 'each team pro links to their shop link');
   assert.ok(page.includes("$('shop-about').textContent = about;") && !/about[^;\n]*innerHTML/i.test(page), 'About is text, never HTML');
   for (const [k, v] of Object.entries(PRO_LINK_WORDS)) assert.ok(page.includes(`${k}: ${JSON.stringify(v).replace(/^"|"$/g, (q) => (v.includes("'") ? q : "'"))}`), `the page word ${k}`);

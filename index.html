@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-GVhImQK662AvtnUrcP+NogcgjTSIlbAA0VpNUugSGpc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-qkDPqrXUVSiibdFYNJ0H71sW5LU89ufEDfSuxeVLqAY='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -260,6 +260,14 @@
 
   .bk-all { display: block; margin: 10px auto 0; min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--champ-l); font: 600 14px var(--sans); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
   .bk-all:disabled { opacity: .6; cursor: default; }
+  /* From the tap until the times are here: the row as it is when open, with the times' own quiet
+     placeholders (the sizes of booking.css), and a gold button that says it is on its way. */
+  .bk-ready .services > li.bk-wait { background: rgba(200, 149, 106, .06); margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; border-radius: 16px; }
+  .bk-wait-box { flex: 1 0 100%; grid-column: 1 / -1; width: 100%; min-width: 0; margin-top: 12px; animation: rise .45s var(--ease-out) both; }
+  .bk-wait-box > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 10px; }
+  .bk-wait-box .ph { display: block; height: 44px; }
+  .btn.bk-asked { opacity: .78; }
+  @media (prefers-reduced-motion: reduce) { .bk-wait-box { animation: none; } }
 
   /* Each view fades in once it's ready (R25) */
   .view, .soon, .stores, .perks { animation: rise .55s var(--ease-out) both; }
@@ -599,28 +607,45 @@
   // in place. `first`: the service the client tapped, or the gold button.
   var bookingFiles = null;
   var coreFile = null;
-  function script(src) {
+  var bookingStyle = null;
+  // `name`: what the file leaves on the page. Something else in its place (a hotel's sign in page) is a failure too.
+  function script(src, name) {
     return new Promise(function (resolve, reject) {
       var t = document.createElement('script');
       t.src = src;
-      t.onload = resolve;
+      t.onload = function () { if (window[name]) resolve(); else reject(new Error(name)); };
       t.onerror = reject;
       document.head.appendChild(t);
     });
   }
   // The app's own times code, also asked for after the first view (profile.js, the next open time).
   function loadCore() {
-    if (!coreFile) { coreFile = script('/assets/booking/core.js'); coreFile.catch(function () { coreFile = null; }); }
+    if (!coreFile) { coreFile = script('/assets/booking/core.js', 'BNSCore'); coreFile.catch(function () { coreFile = null; }); }
     return coreFile;
   }
+  // A load that failed is forgotten, so the next one starts fresh.
   function loadBooking() {
+    if (!bookingStyle) {
+      var css = bookingStyle = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = '/assets/booking/booking.css';
+      css.onerror = function () { css.parentNode.removeChild(css); bookingStyle = null; };
+      document.head.appendChild(css);
+    }
     if (bookingFiles) return bookingFiles;
-    var css = document.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = '/assets/booking/booking.css';
-    document.head.appendChild(css);
-    bookingFiles = loadCore().then(function () { return script('/assets/booking/booking.js'); });
+    bookingFiles = loadCore().then(function () { return script('/assets/booking/booking.js', 'BNSBook'); });
+    bookingFiles.catch(function () { bookingFiles = null; });
     return bookingFiles;
+  }
+  // The same files (never Stripe's or the bot check's), quietly: once the page is drawn, loaded and idle, so
+  // the first tap answers at once. Not when the browser asks to save data. If it fails, the tap loads them.
+  function loadQuietly(list) {
+    var net = navigator.connection;
+    var less = window.matchMedia && window.matchMedia('(prefers-reduced-data: reduce)').matches;
+    if ((net && net.saveData) || less) return;
+    var load = function () { if (list.isConnected) loadBooking().catch(function () {}); };
+    var idle = function () { setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 3000 }); else load(); }, 600); };
+    if (document.readyState === 'complete') idle(); else window.addEventListener('load', idle, { once: true });
   }
   function bookingOn(page) {
     var list = page.kind === 'shop' ? $('shop-menu') : $('services');
@@ -647,7 +672,36 @@
       all.className = 'bk-all';
       all.textContent = 'See all services';
       list.parentNode.insertBefore(all, list.nextSibling);
-      all.addEventListener('click', function () { begin(null, true); });
+      all.addEventListener('click', function () { begin(null, true); if (all.disabled) all.textContent = 'One moment'; });
+    }
+    // The tap is answered at once, before anything is loaded: the row open with the times' own placeholders
+    // (booking.js puts the times in their place), and the gold button says one moment.
+    var goldLabel = $(page.kind === 'shop' ? 'shop-book-label' : 'pro-book-label');
+    var goldWords = null;
+    function waitOn(li, fromGold) {
+      if (!li && fromGold && list.children.length === 1) li = list.children[0];
+      if (li && li.classList.contains('bk-wait')) return;
+      unwait();
+      gold.setAttribute('aria-busy', 'true');
+      if (fromGold) { goldWords = goldLabel.textContent; goldLabel.textContent = 'One moment'; gold.classList.add('bk-asked'); }
+      if (!li || li.querySelector('.bk-times')) return;
+      li.classList.add('bk-wait');
+      var box = document.createElement('div');
+      box.className = 'bk-wait-box';
+      box.setAttribute('aria-hidden', 'true');
+      var grid = box.appendChild(document.createElement('div'));
+      for (var i = 0; i < 8; i++) grid.appendChild(document.createElement('span')).className = 'ph';
+      li.appendChild(box);
+    }
+    function unwait() {
+      gold.removeAttribute('aria-busy');
+      gold.classList.remove('bk-asked');
+      if (goldWords !== null) { goldLabel.textContent = goldWords; goldWords = null; }
+      if (all) all.textContent = 'See all services';
+      Array.prototype.forEach.call(list.querySelectorAll('.bk-wait'), function (n) {
+        n.classList.remove('bk-wait');
+        n.removeChild(n.querySelector('.bk-wait-box'));
+      });
     }
     // `byPage`: the only service's times, opened without a tap: quiet, and if it
     // fails the page stays as it is and the next tap starts again.
@@ -658,7 +712,7 @@
         page.auto = false;
         page.firstLi = firstLi || null;
         page.firstGold = !!fromGold;
-        gold.setAttribute('aria-busy', 'true');
+        waitOn(firstLi, fromGold);
       } else page.auto = true;
       // Still loading: the newest tap is the one that counts.
       if (started) return;
@@ -668,7 +722,7 @@
         if (!list.isConnected) return new Promise(function () {});
         return window.BNSBook.start(page);
       }).then(function (ok) {
-        gold.removeAttribute('aria-busy');
+        unwait();
         if (all && all.parentNode) all.parentNode.removeChild(all);
         if (ok === true) { running = true; list.removeEventListener('click', onList, true); gold.removeEventListener('click', onGold, true); return; }
         // Not open on the web after all: the app, as before, and why.
@@ -678,9 +732,8 @@
         list.removeEventListener('click', onList, true);
         gold.removeEventListener('click', onGold, true);
       }, function () {
-        gold.removeAttribute('aria-busy');
+        unwait();
         started = false;
-        if (!window.BNSBook) bookingFiles = null;
         if (all) all.disabled = false;
         if (page.auto) { page.auto = false; return; }
         note.textContent = "We couldn't load the open times. Check your connection and tap again.";
@@ -695,6 +748,7 @@
       e.preventDefault();
       begin(null, true);
     }
+    loadQuietly(list);
     list.addEventListener('click', onList, true);
     gold.addEventListener('click', onGold, true);
     function wireOpeners() { for (var i = 0; i < list.children.length; i++) {

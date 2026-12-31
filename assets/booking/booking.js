@@ -2,8 +2,8 @@
  *
  * Loaded by the booking page (index.html / 404.html, and so every
  * /book/<handle> page) only when the web booking switch is on for that page
- * and the client taps a service or the gold button, so the first view stays
- * small inside Instagram and TikTok. Also loaded by the "Your booking" page
+ * and either the page has been drawn and is idle, or the client taps a service or
+ * the gold button, so the first view stays small inside Instagram and TikTok. Also loaded by the "Your booking" page
  * (/visit/), which uses the shared parts below (window.BNSBook).
  *
  * The rules this file keeps (scripts/booking-guard.mjs on the links site checks the
@@ -1600,7 +1600,10 @@
   // =====================================================================
   // Booking on the link page
   // =====================================================================
+  var begun = false;
   function start(page) {
+    // This file may have been here a while, loaded quietly: the sign-in as another tab left it.
+    if (!begun) { begun = true; session = readJson('local', SESSION_KEY); C.configureWebSupabase({ token: session ? session.access_token : null }); }
     API.handle = page.shopHandle || page.handle || '';
     var B = {
       page: page,           // what the page read: { kind, handle, card, display, shopPage, proHandle, linkedPro }
@@ -1946,6 +1949,9 @@
       serviceChosen(li);
       services.forEach(function (x) { if (x.li) { opened(x, false); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
       if (B.restore && B.restore.svc !== s.key) B.restore = null;
+      // The page's own row and placeholders from the tap (index.html waitOn): these take their place, unmoved.
+      var here = li.querySelector('.bk-wait-box');
+      if (here) { li.removeChild(here); li.classList.remove('bk-wait'); }
       B.svc = s;
       B.idPath = null;
       B.slot = null;
@@ -1955,7 +1961,7 @@
       opened(s, true);
       hideAfterTimes();
       if (!byPage) API.count('service_chosen');
-      var times = el('div', { class: 'bk-times', role: 'group', 'aria-label': 'Choose a day and time for ' + s.name });
+      var times = el('div', { class: 'bk-times' + (here ? ' is-here' : ''), role: 'group', 'aria-label': 'Choose a day and time for ' + s.name });
       li.appendChild(times);
       if (s.inApp) {
         times.setAttribute('aria-label', s.name);
@@ -2251,6 +2257,12 @@
       stopTimer();
     }
 
+    // The pro this time is with, signed in: the server never books a pro with themselves, so the page
+    // says so before the card (a shop's owner may book their team).
+    function ownPage() {
+      var id = session && session.user_id;
+      return !!id && id === (isShop ? B.slot && B.slot.pro && B.slot.pro.proId : B.ctx.pro && B.ctx.pro.id);
+    }
     // ---- Step 3: the one screen, or the email and code -----------------
     function timeChosen(slot, quiet) {
       B.restore = null;
@@ -2261,7 +2273,7 @@
       API.count('time_chosen');
       var over = !quiet && B.svc.li.querySelectorAll('.bk-times > .bk-notice');
       if (over && over.length) keepPlace(B.svc.li.querySelector('.bk-slots') || B.svc.li, function () { Array.prototype.forEach.call(over, function (n) { n.parentNode.removeChild(n); }); });
-      stripeReady().catch(function () { /* asked again by the card step */ }); // never before a time; the card box opens sooner
+      if (!ownPage()) stripeReady().catch(function () { /* asked again by the card step */ }); // never before a time; the card box opens sooner
       hideBanner();
       panel.hidden = false;
       if (cta) cta.hidden = true;
@@ -2286,6 +2298,7 @@
           if (B.saved.stage === 'code' && B.saved.email) toCode({ why: B.saved.why, resumed: true });
         });
       }
+      if (ownPage()) { showReview(quiet); return Promise.resolve(); }
       return Promise.all([loadMe(), factsReady()]).then(function (r) {
         if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
         if (B.me.needs_details) { moreDetails(); return; }
@@ -2480,6 +2493,16 @@
       clear(detailsBox);
       reviewBox.hidden = false;
       // A client who can't book right now hears it before the card.
+      if (ownPage()) {
+        dropCard();
+        stopTimer();
+        clear(reviewBox);
+        reviewBox.appendChild(whoLine('Signed in as', notYou));
+        reviewBox.appendChild(el('p', { class: 'bk-notice bk-own', role: 'status', text: isShop && !teamPro ? "This time is with you, so you can't book it with your pro account. To try a booking, use a different email."
+          : "This is your own page, so you can't book here with your pro account. To try a booking, use a different email." }));
+        if (!quiet || another) reveal(reviewBox);
+        return;
+      }
       if (B.block) {
         dropCard();
         clear(reviewBox);
@@ -2526,11 +2549,13 @@
       // A new client's own state isn't known yet: the total with the fee in it always shows.
       var taxCents = taxFor(f);
       var withTax = C.formatUsd(f.priceCents + taxCents);
+      // Within 48 hours the price is held right after Book (done() below, stripe-secure-holds).
+      var heldNow = C.heldRightAway(B.slot.start, f.priceCents + taxCents);
       var note = isShop
-        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit }))
+        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit, heldNow: heldNow }))
         : f.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(m.fee), creditCoversFee: credit, chosen: payOptions() === 'both' })
           : f.mode === 'deposit' ? C.depositPayNote({ deposit: C.formatUsd(f.depositCents) })
-            : C.cardHoldNote({ price: withTax, creditCoversFee: credit });
+            : C.cardHoldNote({ price: withTax, creditCoversFee: credit, heldNow: heldNow });
       top.appendChild(moneyBox({ mode: f.mode, priceCents: f.priceCents, taxCents: taxCents, taxLabel: taxLabel(), depositNow: m.depositNow, restHeld: isShop,
         fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: guest || priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: note }));
       if (B.me && B.me.voucher_note) top.appendChild(el('p', { class: 'bk-note', text: B.me.voucher_note }));
@@ -2817,7 +2842,7 @@
         if (B.ui !== ui) return;
         if (!r[0]) { if (session) { ui.joined(); say('network'); } else askEmail(); return; }
         if (B.me.needs_details) { knownDetails(function () { signedInOnCard(ui, finish); }); return; }
-        if (B.block) { showReview(); return; }
+        if (B.block || ownPage()) { showReview(); return; }
         var f = chosenFacts();
         var m = moneyNow(f);
         if (factsKey(f) !== B.factsKey || m.today !== ui.money.today || m.mode !== ui.money.mode) { showReview(false, m.credit ? 'credit_found' : 'amount_changed'); return; }

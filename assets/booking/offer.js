@@ -230,7 +230,7 @@
     var today = told ? Number(told.due_now_cents) || 0 : feeNow + deposit;
     var withTax = C.formatUsd(terms.priceCents + tax);
     var note = terms.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(fee), creditCoversFee: credit, chosen: terms.choices.length > 1 })
-      : deposit > 0 ? C.depositPayNote({ deposit: C.formatUsd(deposit) }) : C.cardHoldNote({ price: withTax, creditCoversFee: credit });
+      : deposit > 0 ? C.depositPayNote({ deposit: C.formatUsd(deposit) }) : C.cardHoldNote({ price: withTax, creditCoversFee: credit, heldNow: C.heldRightAway(start, terms.priceCents + tax, Date.now() + skew) });
     box.appendChild(S.moneyBox({ mode: terms.mode, priceCents: terms.priceCents, taxCents: tax, taxLabel: offer.sales_tax_label || 'NYC sales tax', depositNow: deposit, restHeld: !!offer.shop,
       fee: fee, credit: credit, feeNow: feeNow, today: today, allIn: !(me.display && me.display.all_in === false), who: terms.policyName, note: note }));
 
