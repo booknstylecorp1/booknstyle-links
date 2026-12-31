@@ -110,6 +110,8 @@ ul.pf-reviews { list-style: none; margin: 6px 0 0; padding: 0; }
 #pro .pf-bar.is-loose { background: none; animation: none; }
 #pro .pf-bar.is-loose::before { display: none; }
 #pro .pf-bar.is-loose { position: static; }
+/* Very large text on the smallest phones: "Download" stays one word. */
+@media (min-width: 240px) and (max-width: 359px) { #pro .pf-bar .btn { padding-left: 16px; padding-right: 16px; } }
 html { scroll-padding-bottom: var(--pf-bar, 0px); }
 .pf-next { margin: 0 0 8px; min-height: 1.5em; font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--text-2); }
 .pf-next.is-today { color: var(--champ-l); }

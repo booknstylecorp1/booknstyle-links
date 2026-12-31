@@ -415,7 +415,8 @@
 
     // ---- The gold button, always in reach
     bar();
-    if (o.bookable) nextLine();
+    // No service here: no line, and no empty room for one.
+    if (o.bookable && o.menu.rows.length) nextLine();
     measureSoon();
     if (window.ResizeObserver) { var wide = 0; new ResizeObserver(function () { if (list.clientWidth !== wide) { wide = list.clientWidth; measureSoon(); } }).observe(view); }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureSoon);
