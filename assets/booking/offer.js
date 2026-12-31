@@ -110,7 +110,9 @@
   }
 
   // Signed out: what the app shows a signed out person, never the address.
+  var outs = 0; // what is still being read for whoever just left is never drawn over the next person's sign-in
   function firstLook() {
+    outs += 1;
     return C.db.rpc('get_pro_added_offer_preview', { p_token: token }).then(function (r) {
       var p = r.error ? null : C.parseOfferPreview(r.data);
       head(p ? p.proName + ' booked you ' : 'Sign in to see your ', p ? 'a time.' : 'booking.');
@@ -134,7 +136,9 @@
   }
 
   function load(notice) {
+    var turn = outs;
     return Promise.all([API.offer(token), API.me({ offer: token })]).then(function (r) {
+      if (turn !== outs) return;
       if (r[0].status === 401) { firstLook(); return; }
       if (!r[0].ok || !r[1].ok) { tryAgain(); return; }
       offer = r[0].data || { state: 'not_found' };
@@ -178,7 +182,9 @@
     var terms = C.offerTerms(offer, choice, copy);
     if (!terms) { message(ENDED.not_found[0], ENDED.not_found[1]()); return; }
     if (terms.choices.indexOf(choice) < 0) { choice = terms.choices[0]; terms = C.offerTerms(offer, choice, copy); }
+    var turn = outs;
     API.offerWords(token, terms.choices.length > 1 ? choice : null).then(function (r) {
+      if (turn !== outs) return;
       if (!r.ok || !r.data || !r.data.words) { cannot(r); return; }
       var w = r.data.words;
       S.setTerms(w);

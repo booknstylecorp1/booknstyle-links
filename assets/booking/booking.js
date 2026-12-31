@@ -308,20 +308,24 @@
     if (!session) writeJson('session', FRESH_KEY, null);
     C.configureWebSupabase({ token: session ? session.access_token : null });
   }
-  // "Not you?": forget the sign-in here and end it on the server too (its
-  // refresh token stops working), then the caller asks for an email again.
+  // "Not you?": forget the sign-in here at once, so the caller asks for an
+  // email again right away, and end it on the server too (its refresh token
+  // stops working). Nobody waits for that answer: a late one never touches
+  // what the next person types, or their own sign-in.
   function signOut() {
-    return refreshIfNeeded().then(function (s) {
-      var token = s && s.access_token;
-      setSession(null);
-      lastEmail = '';
-      writeJson('session', NEWCARD_KEY, null);
-      if (!token) return;
+    var was = session;
+    setSession(null);
+    lastEmail = '';
+    writeJson('session', NEWCARD_KEY, null);
+    // One that ran out needs a new key before the server lets it end it.
+    if (was) (was.expires_at - 60 > Date.now() / 1000 ? Promise.resolve(was) : was.refresh_token ? newKeys(was) : Promise.resolve(null)).then(function (s) {
+      if (!s || !s.access_token) return null;
       return fetch(SUPABASE_URL + '/auth/v1/logout?scope=local', {
         method: 'POST', keepalive: true,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + token }
-      }).then(function () {}, function () {});
-    }, function () { setSession(null); lastEmail = ''; });
+        headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token }
+      });
+    }).catch(function () {});
+    return Promise.resolve();
   }
   // "Booking as rae@example.com  Not you?"
   function whoLine(lead, onOut) {
@@ -342,27 +346,35 @@
 
   // One refresh at a time. Only the server's own no ends the sign-in: with no
   // answer (offline, a server fault) it stays, and the call itself says so.
-  var refreshing = null;
-  function refreshIfNeeded() {
-    if (!session) return Promise.resolve(null);
-    if (session.expires_at - 60 > Date.now() / 1000) return Promise.resolve(session);
-    if (!session.refresh_token) { setSession(null); return Promise.resolve(null); }
-    if (refreshing) return refreshing;
-    refreshing = fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+  var refreshing = null; // { who: the sign-in, keys: its new ones, on their way }
+  function newKeys(who) {
+    if (refreshing && refreshing.who === who) return refreshing.keys;
+    var mine = refreshing = { who: who };
+    mine.keys = fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
       method: 'POST',
       headers: { apikey: KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: session.refresh_token })
+      body: JSON.stringify({ refresh_token: who.refresh_token })
     }).then(function (r) {
       if (!r.ok) return r.status >= 500 || r.status === 429 ? 'wait' : null;
       return r.json();
     }).catch(function () { return 'wait'; }).then(function (s) {
-      refreshing = null;
-      if (s === 'wait') return session;
+      if (refreshing === mine) refreshing = null;
+      return s;
+    });
+    return mine.keys;
+  }
+  function refreshIfNeeded() {
+    if (!session) return Promise.resolve(null);
+    if (session.expires_at - 60 > Date.now() / 1000) return Promise.resolve(session);
+    if (!session.refresh_token) { setSession(null); return Promise.resolve(null); }
+    var was = session;
+    return newKeys(was).then(function (s) {
+      // Already kept by another call, or "Not you?" ended that sign-in meanwhile: never brought back.
+      if (s === 'wait' || session !== was) return session;
       if (s && s.access_token) { setSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_in: s.expires_in, expires_at: s.expires_at, user: s.user, email: session && session.email }); return session; }
       setSession(null);
       return null;
     });
-    return refreshing;
   }
 
   // ---------------------------------------------------------------------
@@ -372,8 +384,9 @@
   // one, but anyone may ask, so an ended sign-in never stops the question.
   function call(name, body, opts) {
     opts = opts || {};
+    var token = KEY;
     var go = function () {
-      var token = (opts.auth || opts.known) && session ? session.access_token : KEY;
+      token = (opts.auth || opts.known) && session ? session.access_token : KEY;
       return fetch(FN + name, {
         method: 'POST',
         headers: { apikey: KEY, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -389,8 +402,10 @@
     return (opts.auth || opts.known ? refreshIfNeeded() : Promise.resolve(null)).then(function () {
       if (opts.auth && !session) return { ok: false, status: 401, data: { code: 'signed_out' } };
       return go().then(function (res) {
-        if (res.status === 401 && opts.auth) setSession(null);
-        if (res.status === 401 && opts.known && session) { setSession(null); return go(); }
+        // The sign-in it was asked with ended. One made since, by the next person, stays.
+        var same = session && session.access_token === token;
+        if (res.status === 401 && same) setSession(null);
+        if (res.status === 401 && opts.known && token !== KEY) return go();
         return res;
       });
     });
@@ -2746,7 +2761,7 @@
         if (res.ok && res.data) { B.showWords(res.data.words); return; }
         // The server refuses this service already: said now, not after the card is typed.
         if (res.status === 403 || res.status === 409) { idle(ui); say(res); bookBtn.disabled = true; }
-      }); };
+      }, function () { /* an answer cut off is no answer: Book says so, and the next tap asks again */ }); };
       B.wordsAsked = guest ? Promise.resolve() : B.askWords();
       // The bot check is ready before Book asks for it.
       loadScript(TURNSTILE_JS).catch(function () {});

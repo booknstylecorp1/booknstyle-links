@@ -130,11 +130,14 @@
     });
     return { asks: asks, got: got, places: places };
   }
+  var lineLater = null; // { view, draw }: a page drawn with no service has no line over its button yet
   // The menu came after the first view: its title and the line about the rest.
   function lateMenu(view, menu) {
     var list = view.querySelector('#services');
     view.querySelector('#pf-services-h').hidden = list.hidden;
     leftLine(list, menu.left);
+    // The first view had no service, and now there is one: the line over the button too.
+    if (menu.rows.length && lineLater && lineLater.view === view) { lineLater.draw(menu.rows); lineLater = null; }
     rowMeasures.forEach(function (m) { m(); });
   }
   function leftLine(list, left) {
@@ -416,7 +419,8 @@
     // ---- The gold button, always in reach
     bar();
     // No service here: no line, and no empty room for one.
-    if (o.bookable && o.menu.rows.length) nextLine();
+    lineLater = null;
+    if (o.bookable) { if (o.menu.rows.length) nextLine(o.menu.rows); else lineLater = { view: view, draw: nextLine }; }
     measureSoon();
     if (window.ResizeObserver) { var wide = 0; new ResizeObserver(function () { if (list.clientWidth !== wide) { wide = list.clientWidth; measureSoon(); } }).observe(view); }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureSoon);
@@ -459,12 +463,12 @@
     }
 
     // The app's small line over the button: "Next: Today 3:30 PM", else "From $45". Its room is kept.
-    function nextLine() {
+    function nextLine(rows) {
       var line = el('p', { class: 'pf-next', id: 'pf-next' });
       cta.insertBefore(line, o.gold);
-      var prices = o.menu.rows.map(function (s) { return Number(s.price_cents) || 0; }).filter(function (c) { return c > 0; });
+      var prices = rows.map(function (s) { return Number(s.price_cents) || 0; }).filter(function (c) { return c > 0; });
       function from() { if (!line.firstChild && prices.length) line.textContent = 'From ' + o.priceText(Math.min.apply(null, prices)); }
-      var spans = o.menu.rows.map(function (s) { return Number(s.duration_minutes) || 0; }).filter(Boolean);
+      var spans = rows.map(function (s) { return Number(s.duration_minutes) || 0; }).filter(Boolean);
       var least = spans.length ? Math.min.apply(null, spans) : 0;
       var slow = setTimeout(from, 6000);
       if (!least) { clearTimeout(slow); from(); return; }

@@ -92,8 +92,9 @@
   // An action answered that the sign-in ended: the email code again, then this booking.
   function ended(res) { if (codeOf(res) !== 'signed_out' || S.session()) return false; signIn(words('signed_out')); return true; }
   // "Not you?" or "Use another email": this browser forgets the sign-in, and what was typed here.
-  function forget() { typed = null; next = ''; said = taken = ''; signIn(); }
+  function forget() { outs += 1; typed = null; next = ''; said = taken = ''; signIn(); }
   function switchAccount() { S.signOut().then(forget); }
+  var outs = 0; // a booking still being read for whoever just left is never drawn over the next person's sign-in
 
   // What an email's button opens here, once: /visit/?b=...#time.
   var PARTS = /^#(card|time|review|report)$/;
@@ -120,7 +121,9 @@
   var unsecured = null;
   function load() {
     if (!S.session()) { signIn(); return; }
+    var turn = outs;
     API.booking(id).then(function (res) {
+      if (turn !== outs) return;
       if (res.status === 401) { signIn(); return; }
       if (!res.ok || !res.data) {
         if (codeOf(res) === 'open_in_app') {
