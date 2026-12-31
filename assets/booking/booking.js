@@ -2302,8 +2302,10 @@
         });
       }
       if (ownPage()) { showReview(quiet); return Promise.resolve(); }
+      var outs = B.outs;
       return Promise.all([loadMe(), factsReady()]).then(function (r) {
-        if (tooLate()) return;
+        // "Not you?" meanwhile has drawn the next person's step already.
+        if (tooLate() || outs !== B.outs) return;
         if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
         if (B.me.needs_details) { moreDetails(); return; }
         if (!r[1]) { stuck(function () { toReview(quiet); }); return; }
@@ -2468,6 +2470,7 @@
     // "Not you?" on the review card: this browser forgets the sign-in, and
     // the next person books with their own email.
     function notYou() {
+      B.outs = (B.outs || 0) + 1;
       B.me = null;
       B.checkout = {};
       B.idPath = null;
@@ -2874,7 +2877,7 @@
         if (!r[0] || !B.me.needs_details) idle(ui);
         // Another time was chosen while the code was on its way: that time's card first, then Book.
         if (ui.slot !== B.slot) { toReview(); return; }
-        if (!r[0]) { if (session) { ui.joined(); say('network'); } else askEmail(); return; }
+        if (!r[0]) { if (session) { ui.joined(); B.wordsAsked = B.askWords(); say('network'); } else askEmail(); return; }
         if (B.me.needs_details) { knownDetails(function () { signedInOnCard(ui, finish); }); return; }
         if (B.block || ownPage()) { showReview(); return; }
         var f = chosenFacts();
