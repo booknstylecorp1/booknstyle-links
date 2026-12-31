@@ -84,7 +84,7 @@ ul.pf-work li { flex: none; scroll-snap-align: start; }
 .pf-place .pf-quiet { margin-top: 2px; }
 .pf-open { padding: 4px 12px; border-radius: 999px; font-size: 12px; line-height: 1.4; font-weight: 600; color: var(--text-2); background: rgba(245, 244, 238, .07); }
 .pf-open.is-now { color: #13141B; background: var(--ok); }
-.pf .hours li { flex-wrap: wrap; }
+.pf .hours li { flex-wrap: wrap; column-gap: 6px; }
 .pf .hours .is-today, .pf .hours .is-today span { color: var(--text); font-weight: 600; }
 .pf-avg { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 600; }
 ul.pf-reviews { list-style: none; margin: 6px 0 0; padding: 0; }

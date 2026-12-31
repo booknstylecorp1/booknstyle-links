@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-BMdtsA+6gtLY0GwhYDt9CVph2TvthdAn92SHLHICwIQ='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-MlCotA16SwyD05MSRPVrRvAUP5oiDFb4ODvXAVJp0F8='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -707,7 +707,7 @@
     // The gold button gets the app from now on, with why.
     function inTheApp(why) {
       note.textContent = why;
-      $(page.kind === 'shop' ? 'shop-book-label' : 'pro-book-label').textContent = 'Get the app';
+      $(page.kind === 'shop' ? 'shop-book-label' : 'pro-book-label').textContent = 'Download the app';
       if (phoneStore) gold.href = phoneStore; else gold.href = '#stores';
       list.removeEventListener('click', onList, true);
       gold.removeEventListener('click', onGold, true);

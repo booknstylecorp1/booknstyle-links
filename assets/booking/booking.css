@@ -144,7 +144,7 @@ textarea.bk-input { resize: vertical; }
 .bk-done .center { margin-bottom: 4px; }
 .bk-cal { margin-top: 16px; }
 .bk-app { margin-top: 18px; padding: 24px 20px; border-radius: 22px; text-align: center; background: linear-gradient(180deg, rgba(200, 149, 106, .10), rgba(200, 149, 106, .03)); border: 1px solid var(--line); }
-.bk-app-h { margin: 0; font: 400 24px/1.2 var(--serif); }
+.bk-app-h { margin: 0; font: 400 24px/1.2 var(--serif); overflow-wrap: anywhere; text-wrap: balance; }
 .bk-app-h em { font-style: italic; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 .bk-app .btn { margin-top: 18px; }
 /* The logo in its glass pill (the app's signature mark, owner Dec 5 2026) */

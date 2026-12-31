@@ -429,7 +429,8 @@
     // the edge until the page's end.
     function bar() {
       cta.classList.add('pf-bar');
-      var quiet = o.note.textContent;
+      // A page that books here has no quiet note: words there now (nothing to book) stay on the screen.
+      var quiet = o.bookable ? '' : o.note.textContent;
       var root = document.documentElement;
       function fit() {
         if (!view.isConnected) return;

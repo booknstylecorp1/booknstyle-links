@@ -1329,13 +1329,13 @@
   }
   // The checkbox label with "BookNStyle Terms" as a link, the words unchanged.
   function labelWithTerms(node, text) { return linkWords(node, text, { 'BookNStyle Terms': TERMS_URL }); }
-  // "Get the app", quietly, under words that say this one is booked there. On a computer
+  // "Download the app", as the banner says it, quietly, under words that say this one is booked there. On a computer
   // it goes to the store buttons on this same page.
   function appLine() {
     var link = storeLink('service');
     var stores = link ? null : document.getElementById('stores');
     if (!link && !stores) return null;
-    var a = el('a', { class: 'bk-link bk-applink', href: link || '#stores', rel: 'noopener', text: 'Get the app' });
+    var a = el('a', { class: 'bk-link bk-applink', href: link || '#stores', rel: 'noopener', text: 'Download the app' });
     if (stores) a.addEventListener('click', function (e) {
       e.preventDefault();
       stores.hidden = false;
@@ -2385,8 +2385,11 @@
       if (!quiet) reveal(detailsBox, detailsBox.querySelector('.bk-h'));
     }
     function loadMe() {
+      var asked = session && session.user_id;
       return Promise.all([API.me({ handle: page.handle, shopHandle: page.shopHandle, proHandle: page.proHandle }), refreshIfNeeded().then(function (s) { return s ? C.fetchMyBookingBlock() : null; })]).then(function (r) {
         var res = r[0];
+        // Someone else is booking now ("Not you?"): an answer about the one before is dropped.
+        if ((session && session.user_id) !== asked) return false;
         if (!res.ok || !res.data) { if (res.status === 401) setSession(null); return false; }
         B.me = res.data;
         var stop = B.me.stop;
@@ -2840,6 +2843,8 @@
             remember();
             if (B.ui !== ui) { toReview(); return; }
             ui.coding = null;
+            // Book rests until the client's own facts are here, so a tap meanwhile sends nothing.
+            ui.bookBtn.disabled = true;
             if (info.newAccount) { knownDetails(function () { signedInOnCard(ui, o.finish); }); return; }
             signedInOnCard(ui, o.finish);
           }
@@ -2865,6 +2870,8 @@
     function signedInOnCard(ui, finish) {
       return Promise.all([loadMe(), taxReady()]).then(function (r) {
         if (B.ui !== ui) return;
+        // A new account still has its details to save: Book waits for that too.
+        if (!r[0] || !B.me.needs_details) idle(ui);
         // Another time was chosen while the code was on its way: that time's card first, then Book.
         if (ui.slot !== B.slot) { toReview(); return; }
         if (!r[0]) { if (session) { ui.joined(); say('network'); } else askEmail(); return; }
