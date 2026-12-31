@@ -183,7 +183,8 @@
     if (!terms) { message(ENDED.not_found[0], ENDED.not_found[1]()); return; }
     if (terms.choices.indexOf(choice) < 0) { choice = terms.choices[0]; terms = C.offerTerms(offer, choice, copy); }
     var turn = outs;
-    API.offerWords(token, terms.choices.length > 1 ? choice : null).then(function (r) {
+    // A client signed in already gets the words that also name the Privacy Policy (booking.js wantsPrivacy).
+    API.offerWords(token, terms.choices.length > 1 ? choice : null, !!S.wantsPrivacy && S.wantsPrivacy(me)).then(function (r) {
       if (turn !== outs) return;
       if (!r.ok || !r.data || !r.data.words) { cannot(r); return; }
       var w = r.data.words;

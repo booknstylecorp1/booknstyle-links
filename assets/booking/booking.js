@@ -447,6 +447,7 @@
     booking: function (id) { return call('web-booking-read', { action: 'booking', appointment_id: id }, { auth: true }); },
     // web-booking-create: the server's words for a service, then the booking (server changes 2, 8, 9)
     // ask: { payment_choice, location_id, start_at }, so the words carry the way to pay and that visit's sales tax.
+    // ask.privacy_words: the words that also name the Privacy Policy (389); a server that doesn't know them gives the ones before.
     words: function (serviceId, ask) { return call('web-booking-create', Object.assign({ action: 'words', service_id: serviceId }, ask || {}), { auth: true }); },
     create: function (b) { return call('web-booking-create', Object.assign({ action: 'book' }, b), { auth: true }); },
     // A booking whose payment failed is let go at once, and only by the payment
@@ -463,7 +464,7 @@
     // its own "Not for me"; the confirm goes through the web function.
     offer: function (token) { return rpc('get_pro_added_offer', { p_token: token }); },
     offerDecline: function (token) { return rpc('decline_pro_added_visit', { p_token: token }); },
-    offerWords: function (token, choice) { return call('web-booking-create', { action: 'offer_words', token: token, payment_choice: choice || null }, { auth: true }); },
+    offerWords: function (token, choice, privacy) { return call('web-booking-create', Object.assign({ action: 'offer_words', token: token, payment_choice: choice || null }, privacy ? { privacy_words: true } : {}), { auth: true }); },
     offerConfirm: function (b) { return call('web-booking-create', Object.assign({ action: 'offer_confirm' }, b), { auth: true }); },
     // web-booking-cancel: by policy; the server sends the pro's notice (server change 7)
     cancel: function (id) { return call('web-booking-cancel', { appointment_id: id }, { auth: true }); },
@@ -718,6 +719,12 @@
   function setTerms(ctx) { if (ctx && typeof ctx.terms_version === 'string' && ctx.terms_version) termsVersion = ctx.terms_version; }
   var TERMS_URL = 'https://legal.booknstyle.com/terms/';
   var PRIVACY_URL = 'https://legal.booknstyle.com/privacy/';
+  // A client signed in already reads the words that also name the Privacy Policy, in the box and above Book (389), as in
+  // the app. A guest, and an account made on this page, keep theirs: they read and agreed to it on their own line or card.
+  // `me`: the server's 'me'. Never with an older core.js still in the browser's store.
+  var newHere = null; // the email whose account was made here
+  function wantsPrivacy(me) { return !!(session && me && me.guest !== true && !(newHere && session.email === newHere) && typeof C.withPrivacyWords === 'function'); }
+  function hasPrivacy(ack) { return !!ack && / Privacy Policy\.$/.test(ack.label_text); }
   // What a new account agrees to (the server records the Terms date with it).
   var NEW_CLIENT_TERMS = 'By continuing, you agree to the BookNStyle Terms, which include an arbitration agreement, and confirm you have read the Privacy Policy.';
   // Text with some of its words as links, the words unchanged.
@@ -772,6 +779,7 @@
         btn.textContent = 'Continue';
         // The sign-in ended here: onDone asks for the email again.
         if (!res.ok && !(codeOf(res) === 'signed_out' && !session)) { err.textContent = codeOf(res) === 'policy_ack_invalid' ? words('terms_changed') : wordsFor(res); err.hidden = false; return; }
+        newHere = session && session.email;
         onDone();
       });
     });
@@ -1357,8 +1365,8 @@
     draw(ack);
     return { node: node, draw: draw };
   }
-  // The checkbox label with "BookNStyle Terms" as a link, the words unchanged.
-  function labelWithTerms(node, text) { return linkWords(node, text, { 'BookNStyle Terms': TERMS_URL }); }
+  // The checkbox label with "BookNStyle Terms", and "Privacy Policy" where the words end with it, as links, the words unchanged.
+  function labelWithTerms(node, text) { return linkWords(node, text, hasPrivacy({ label_text: text }) ? { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL } : { 'BookNStyle Terms': TERMS_URL }); }
   // "Download the app", as the banner says it, quietly, under words that say this one is booked there. On a computer
   // it goes to the store buttons on this same page. `text`: other words for the same link.
   function appLine(text) {
@@ -1624,7 +1632,7 @@
     signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, cardLink: cardLink, newCardNoteOf: newCardNoteOf, keepNewCardNote: keepNewCardNote, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying, keepInView: keepInView,
     PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
     readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
-    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
+    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, wantsPrivacy: wantsPrivacy, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
     bookingBox: bookingBox, bookingWhen: bookingWhen, calendarLink: calendarLink, agreedPolicy: agreedPolicy, confirmation: confirmation,
     keepTime: keepTime, intakeForms: intakeForms, appOnlyForms: appOnlyForms, appLine: appLine, IN_THE_APP: IN_THE_APP
   };
@@ -1656,6 +1664,8 @@
       toTimes: false,       // the client asked for another time: the times come into view once they are drawn
       placeGone: false,     // the place picked before is no longer one of the pro's: said over the times
       ownMode: undefined,   // the pro's own setting (card or cash), read only when they can be paid in person only right now
+      privacy: false,      // this card's words name the Privacy Policy (389)
+      noPrivacy: false,    // the server doesn't know those words: the ones before, from then on
       wordsWhy: 'policy_changed', // why the box has to be checked again after the server's words came
       another: false,       // the client asked for another card: the card step opens on a new one
       block: null,          // { text, app }: why this client can't book now
@@ -2468,6 +2478,16 @@
     // The server's words are for one way to pay, one place and one time.
     function wordsKey(serviceId) { return [serviceId, payOptions() === 'both' ? B.choice : '-', B.place ? B.place.id : '-', B.slot ? B.slot.start.getTime() : '-'].join('|'); }
     function factsKey(f) { return [f.mode, taxFor(f), f.priceCents, f.depositCents, f.depositCents > 0 ? !!f.depositRefundable : '-'].join('|'); }
+    // Those words, when they are the ones this card shows (with the Privacy Policy, or without).
+    function toldWords(serviceId) { var w = B.serverWords[wordsKey(serviceId)]; return w && hasPrivacy(w) === B.privacy ? w : null; }
+    // The words for this card. A box ticked before the sign-in keeps the words it was ticked for.
+    function wordsHere(f) {
+      B.privacy = false;
+      var before = toldWords(f.serviceId) || buildAck(f);
+      if (B.noPrivacy || !wantsPrivacy(B.me) || B.agreed === agreedKey(before)) return before;
+      B.privacy = true;
+      return toldWords(f.serviceId) || C.withPrivacyWords(buildAck(f));
+    }
     // What is charged now, and how the card field must be set up (the
     // server's checkoutPlan: a deposit booking and a credit that covers the
     // fee save the card; anything else pays the fee now).
@@ -2525,6 +2545,7 @@
     // The words of the policy lines, in one order: the database sends a line's
     // parts back in its own order (key, text, label), and that is not a change.
     function lineWords(ack) { return JSON.stringify((Array.isArray(ack.lines) ? ack.lines : []).map(function (l) { return [l.key, l.label, l.text]; })); }
+    function sameWords(a, b) { return a.label_text === b.label_text && a.button_line === b.button_line && a.policy_text_shown === b.policy_text_shown && lineWords(a) === lineWords(b); }
     // Only the "Paying in person" line is new, at a pro whose card payments can't run right now.
     function inPersonOnly(w, shown) {
       return w.payment_choice === 'in_person' && w.pay_options === 'cash_only' && !shown.payment_choice &&
@@ -2565,7 +2586,7 @@
       var f = chosenFacts();
       var m = moneyNow(f);
       B.factsKey = factsKey(f);
-      var ack = B.ack = B.serverWords[wordsKey(f.serviceId)] || buildAck(f);
+      var ack = B.ack = wordsHere(f);
       var credit = m.credit;
       var name = isShop ? (f.proName ? f.proName + ' at ' + shopPage.shop.name : shopPage.shop.name) : B.ctx.pro.name;
       var top = document.createDocumentFragment(); // above the card field
@@ -2745,10 +2766,19 @@
           showReview(true, 'amount_changed', !bookBtn.disabled && reviewBox.contains(document.activeElement));
           return 'rebuilt';
         }
-        var changed = w.label_text !== B.ack.label_text || w.button_line !== B.ack.button_line ||
-          w.policy_text_shown !== B.ack.policy_text_shown || lineWords(w) !== lineWords(B.ack);
+        var changed = !sameWords(w, B.ack);
         B.wordsWhy = inPersonOnly(w, B.ack) ? 'in_person_words' : 'policy_changed';
+        // A server without 389: the same words, only without the Privacy Policy. All of them were read and
+        // agreed to in the longer ones, so the card shows the server's and a ticked box stays ticked.
+        var shorter = changed && B.privacy && !hasPrivacy(w) && sameWords(C.withPrivacyWords(w), B.ack);
+        if (B.privacy && !hasPrivacy(w)) B.noPrivacy = true;
+        B.privacy = hasPrivacy(w);
         B.ack = w;
+        if (shorter) {
+          labelWithTerms(tickText, w.label_text);
+          consentLine.textContent = w.button_line;
+          changed = false;
+        }
         if (!changed) { if (tick.checked) B.agreed = agreedKey(w); return 'same'; }
         labelWithTerms(tickText, w.label_text);
         consentLine.textContent = w.button_line;
@@ -2758,7 +2788,7 @@
         return 'changed';
       };
       var shownWords = B.showWords;
-      B.askWords = function () { return API.words(f.serviceId, { payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }).then(function (res) {
+      B.askWords = function () { return API.words(f.serviceId, Object.assign({ payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }, B.privacy ? { privacy_words: true } : {})).then(function (res) {
         // Once the booking itself is on its way, its own answer decides.
         // For a time the client has left meanwhile: that time's own card asks for its own.
         if (B.showWords !== shownWords || ui.going || ui.slot !== B.slot) return;
@@ -2930,7 +2960,7 @@
       var have = { first: String(t.first || '').trim(), last: String(t.last || '').trim(), state: t.state || '' };
       var ask = function () { moreDetails(then, have); };
       if (!have.first || !have.last || !have.state || t.age !== true) { ask(); return; }
-      API.saveProfile({ first_name: have.first, last_name: have.last, state: have.state, adult: true, terms_version: termsVersion }).then(function (res) { if (res.ok) then(); else ask(); });
+      API.saveProfile({ first_name: have.first, last_name: have.last, state: have.state, adult: true, terms_version: termsVersion }).then(function (res) { if (res.ok) { newHere = session && session.email; then(); } else ask(); });
     }
     function dropCard() { if (B.card) { B.card.destroy(); B.card = null; } }
     // The line under the Book button: the words for an answer, and the app
@@ -3068,14 +3098,14 @@
       btn.setAttribute('data-sent', '1');
       btn.textContent = 'Booking';
       // Only the server's own words are ever agreed to: wait for them, or ask again when the last question had no answer.
-      if (!B.serverWords[wordsKey(f.serviceId)]) {
+      if (!toldWords(f.serviceId)) {
         var card0 = B.showWords;
         (B.wordsAsked || (B.wordsAsked = B.askWords())).then(function () {
           if (B.showWords !== card0) return;
           btn.disabled = false;
           btn.removeAttribute('data-sent');
           btn.textContent = 'Book';
-          if (!B.serverWords[wordsKey(f.serviceId)]) {
+          if (!toldWords(f.serviceId)) {
             if (!B.ui.bookErr.hidden) { idle(B.ui); btn.disabled = true; return; }
             // The sign in ended meanwhile: the email again, then this card.
             if (!session) { askEmail(); return; }
