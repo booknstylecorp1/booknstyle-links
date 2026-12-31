@@ -176,6 +176,8 @@ textarea.bk-input { resize: vertical; }
 .vs-status.is-off { background: rgba(242, 167, 160, .12); color: var(--danger); }
 /* Room under the heading, and between the buttons and the arrival note */
 .center + .center > .bk-who { margin-top: 10px; }
+/* The way on under a sentence ("Use another email", "Try again") */
+.sub + .center > .btn { margin-top: 18px; }
 #vs-panel + .bk-note { margin-top: 14px; }
 
 @media (min-width: 560px) {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-MlCotA16SwyD05MSRPVrRvAUP5oiDFb4ODvXAVJp0F8='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com 'sha256-LIQGw5Uximq8mGlqlgQkig4RJPEqXr52zsdr0ne3rJg='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ebrxekhmlxlccuvcwiwb.supabase.co https://*.stripe.com; media-src https://ebrxekhmlxlccuvcwiwb.supabase.co; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co/rest/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/functions/v1/ https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/token https://ebrxekhmlxlccuvcwiwb.supabase.co/auth/v1/logout https://ebrxekhmlxlccuvcwiwb.supabase.co/storage/v1/object/id-verifications/ https://api.stripe.com https://merchant-ui-api.stripe.com https://errors.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Book with your pro on BookNStyle</title>
@@ -184,7 +184,7 @@
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   #shop-pro-at a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 
-  /* The slide-down "get the app" banner (web plan section 3, decisions 2
+  /* The slide-down "Download the app" banner (web plan section 3, decisions 2
      and 3). It sits in the lockup's place, in the page (never pinned over
      it), so it scrolls away and never covers the Book button or a field.
      Its space is held only once the switch has answered yes for this page,
@@ -503,7 +503,7 @@
   // (Apple's own banner is there: no two banners) and never on computers
   // (the store badges below are the way in). First view only, never during
   // booking. Hidden 30 days after "Continue here", and for the rest of the
-  // visit after "Get the app". Storage blocked: it still works for the page.
+  // visit after "Download the app". Storage blocked: it still works for the page.
   // From here to "end of the banner rules": scripts/booking-guard.test.mjs
   // runs this block and checks each browser.
   var IN_APP = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|TikTok|musical_ly|Bytedance|BytedanceWebview|Snapchat|Pinterest|LinkedInApp|Twitter|Line\/|GSA\/|DuckDuckGo\/\d|\bwv\b/;
@@ -532,7 +532,7 @@
   var phoneBooking = false;
   var bannerOff = BANNER === 'none' || bannerHidden(Date.now(), Number(stored('local', 'bns-banner-continue')) || 0, stored('session', 'bns-banner-got'));
   var html = document.documentElement;
-  // Where "Get the app" goes (section 4.2): the pro's page in the app where
+  // Where "Download the app" goes (section 4.2): the pro's page in the app where
   // a phone can open it, else the store, with the pro's handle as Google
   // Play's install referrer (never the clipboard). An iPhone in-app browser
   // tries the app first only once that host passed a real-phone test.
@@ -1025,7 +1025,7 @@
     if (LIVE) {
       $('generic-eyebrow').textContent = 'BookNStyle';
       $('generic-sub').textContent = 'Hair, nails, barbers, lashes and more. Book in a few taps.';
-      $('generic-btn-label').textContent = 'Get the app';
+      $('generic-btn-label').textContent = 'Download the app';
       // On a computer the badges below are the way in.
       if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.hidden = true;
     } else {
@@ -1037,7 +1037,7 @@
       $('generic-eyebrow').textContent = 'Link not found';
       $('generic-title').textContent = "We couldn't find that pro";
       $('generic-sub').textContent = LIVE
-        ? 'Check the link with your pro, or get the app and search for them.'
+        ? 'Check the link with your pro, or download the app and search for them.'
         : "Check the link with your pro, or join the list and we'll email you " + SOON.day + '.';
     }
     show('generic');
@@ -1068,8 +1068,8 @@
       document.title = '@' + handle + ' is joining BookNStyle';
       $('generic-eyebrow').textContent = 'Not booking yet';
       title.appendChild(document.createTextNode(' is joining BookNStyle'));
-      $('generic-sub').textContent = 'Their booking link is saved for them. Get the app to book pros near you today.';
-      $('generic-btn-label').textContent = 'Get the app';
+      $('generic-sub').textContent = 'Their booking link is saved for them. Download the app to book pros near you today.';
+      $('generic-btn-label').textContent = 'Download the app';
       var heldBtn = $('generic-btn');
       if (phoneStore) { heldBtn.href = phoneStore; heldBtn.rel = 'noopener'; } else heldBtn.hidden = true;
       if (ANDROID_LATER) { $('generic-note').textContent = SOON.line; show('generic-note'); }
@@ -1338,9 +1338,9 @@
         ? 'Coming soon to ' + display.state_name
         : notReady ? 'Not taking bookings yet' : 'Not taking bookings right now';
       $('pro-state-note').textContent = soon
-        ? name + " can't take bookings until BookNStyle opens in " + display.state_name + '. Get the app and tap Notify me on their page, and we\'ll tell you when they can.'
+        ? name + " can't take bookings until BookNStyle opens in " + display.state_name + '. Download the app and tap Notify me on their page, and we\'ll tell you when they can.'
         : notReady
-          ? name + " can't take bookings yet. Get the app and tap Notify me on their page, and we'll tell you when they can."
+          ? name + " can't take bookings yet. Download the app and tap Notify me on their page, and we'll tell you when they can."
           : display.status === 'category_hidden'
           ? 'These bookings aren\'t offered on BookNStyle in ' + display.state_name + ' yet.'
           : 'BookNStyle isn\'t taking bookings in ' + display.state_name + ' right now.';
@@ -1380,7 +1380,7 @@
       // computer, the badges below) and copies the handle for sign-up,
       // which is how the app connects the client with this pro.
       // Not bookable yet: the same button gets the app, where Notify me is.
-      $('pro-book-label').textContent = notOpen ? 'Get the app' : 'Book with ' + who;
+      $('pro-book-label').textContent = notOpen ? 'Download the app' : 'Book with ' + who;
       if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.href = '#stores';
       handleLine(note, 'When you sign up, enter ', tag, ' to connect with ' + who + '.');
       if (navigator.clipboard && window.isSecureContext) {
@@ -1811,7 +1811,7 @@
       note.textContent = SOON.line + " Join the list and we'll email you the day you can book at " + name + '.';
     } else {
       // A long name doesn't fit the button: "Book now" (the name is the title).
-      $('shop-book-label').textContent = !taking ? 'Get the app' : name.length <= 24 ? 'Book at ' + name : 'Book now';
+      $('shop-book-label').textContent = !taking ? 'Download the app' : name.length <= 24 ? 'Book at ' + name : 'Book now';
       if (phoneStore) { btn.href = phoneStore; btn.rel = 'noopener'; } else btn.href = '#stores';
       // Not taking bookings: the box above says so, and nothing more here.
       note.textContent = taking ? 'Once you have the app, open this link again or search for ' + name + ' to book.' : '';
@@ -2085,7 +2085,7 @@
   // plain true (an older server, two network errors, no answer) is off, and
   // the page stays as it is without web booking. Asked at once; the wait is
   // counted from when the page itself is there to draw (the first call of what
-  // this returns), so a slow connection never turns booking into "get the app".
+  // this returns), so a slow connection never turns booking into "Download the app".
   var SWITCH_WAIT_MS = 5000;
   function webOpenFor(h) {
     var ask = function () { return rpc('web_booking_open', { p_handle: h }); };

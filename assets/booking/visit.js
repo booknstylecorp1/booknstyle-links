@@ -75,6 +75,7 @@
   if (!UUID.test(id)) { message("We couldn't find that booking", 'Open the link in your confirmation email again, or find it in the app.'); return; }
 
   function signIn(why) {
+    outs += 1;
     done();
     clear(root);
     root.appendChild(el('div', { class: 'center' }, [el('p', { class: 'eyebrow', text: 'Your booking' }), el('h1', {}, ['Sign in to ', el('em', { text: 'continue.' })])]));
@@ -92,9 +93,11 @@
   // An action answered that the sign-in ended: the email code again, then this booking.
   function ended(res) { if (codeOf(res) !== 'signed_out' || S.session()) return false; signIn(words('signed_out')); return true; }
   // "Not you?" or "Use another email": this browser forgets the sign-in, and what was typed here.
-  function forget() { outs += 1; typed = null; next = ''; said = taken = ''; signIn(); }
+  function forget() { typed = null; next = ''; said = taken = ''; signIn(); }
   function switchAccount() { S.signOut().then(forget); }
-  var outs = 0; // a booking still being read for whoever just left is never drawn over the next person's sign-in
+  // An answer still on its way for whoever just left (a booking being read, a tap
+  // on Accept, Cancel and so on) never touches the next person's sign-in or booking.
+  var outs = 0;
 
   // What an email's button opens here, once: /visit/?b=...#time.
   var PARTS = /^#(card|time|review|report)$/;
@@ -230,7 +233,7 @@
       // The client's state goes with their answers, as in the app.
       API.me({}).then(function (r) { S.intakeForms(forms, b, r.ok && r.data ? r.data.state : null); S.appOnlyForms(forms, b); });
     }
-    // The "Get the app" card, below everything this page does (the owner's
+    // The "Download the app" card, below everything this page does (the owner's
     // Dec 5 2026 items 2 and 3): the booking is already in the app under
     // this email, and what only the app does.
     var who = S.session();
@@ -265,7 +268,9 @@
     function answer(btn, accept) {
       yes.disabled = no.disabled = true;
       btn.textContent = 'Saving';
+      var turn = outs;
       API.answerTime(t.request_id, accept).then(function (res) {
+        if (turn !== outs) return;
         if (ended(res)) return;
         var d = res.data || {};
         // Taken or kept only on the server's own yes; its sentence when it says no; else nobody knows.
@@ -344,7 +349,9 @@
       err.hidden = true;
       post.disabled = true;
       post.textContent = 'Posting';
+      var turn = outs;
       API.review(booking.id, mine().stars, text.value.trim()).then(function (res) {
+        if (turn !== outs) return;
         if (ended(res)) { next = '#review'; return; }
         if (res.ok || codeOf(res) === 'already_reviewed') { mine().stars = 0; mine().words = ''; reload('', '#review'); return; }
         post.disabled = false;
@@ -377,7 +384,9 @@
     yes.addEventListener('click', function () {
       yes.disabled = true;
       yes.textContent = 'Cancelling';
+      var turn = outs;
       API.cancel(booking.id).then(function (res) {
+        if (turn !== outs) return;
         if (ended(res)) return;
         if (!res.ok) { yes.disabled = false; yes.textContent = 'Cancel booking'; err.textContent = S.wordsFor(res); err.hidden = false; return; }
         load();
@@ -491,7 +500,9 @@
       var btn = yes;
       err.hidden = true;
       btn.disabled = true;
+      var turn = outs;
       API.reschedule(b.id, t.start.toISOString()).then(function (res) {
+        if (turn !== outs) return;
         btn.disabled = false;
         var d = res.data || {};
         if (ended(res)) return;
@@ -530,18 +541,24 @@
       err.hidden = true;
       save.disabled = true;
       save.textContent = 'Saving';
+      var turn = outs;
       card.token().then(function (r) {
         if (r && r.error) throw { code: 'card_incomplete' };
         // The bot check, as for every card typed on the web.
         return turnstileKey().then(function (k) { return S.turnstileToken(k, 'pay'); }).then(function (t) {
+          // "Not you?" before the card was sent: it never goes out with the next person's sign-in.
+          if (turn !== outs) throw { left: true };
           S.rememberPaying({ id: booking.id, kind: 'update_card', before: booking.payment_status === 'hold_failed', path: location.pathname + location.search, pk: booking.stripe_publishable_key });
           return API.updateCard({ appointment_id: booking.id, confirmation_token: r.confirmationToken.id, turnstile_token: t });
         });
       }).then(function (first) {
+        // Never the bank's check over the next person: a card that still needs it is not saved.
+        if (turn !== outs) { S.rememberPaying(null); return; }
         // After the bank's check, the card's own step (never the booking's
         // 'resume', which would say "confirmed" for the booking itself).
         return S.finishPayment(ctx, booking.id, first, { resume: API.updateCardResume }).then(function (out) {
           S.rememberPaying(null);
+          if (turn !== outs) return;
           if (out.status === 'error' && ended(out.res)) return;
           // Only 'saved' means the new card is the one on this booking.
           if (out.status !== 'saved') throw { text: S.cardWords(out, first) };
@@ -549,6 +566,7 @@
           // A visit under 48 hours away: the hold on the new card now, with the bank's check if it asks.
           var before = booking.payment_status === 'hold_failed';
           return S.holdOnNewCard(ctx, booking.id, out, before).then(function (refused) {
+            if (turn !== outs) return;
             unsecured = refused ? { before: before, fresh: true } : null;
             load();
           });
@@ -587,7 +605,9 @@
       send.textContent = 'Sending';
       var body = { category: choice.value, message: text.value.trim(), appointment_id: booking.id };
       if (choice.value === 'no_show') body.pause_charge = true;
+      var turn = outs;
       API.report(body).then(function (res) {
+        if (turn !== outs) return;
         if (ended(res)) return;
         // The app's step answers a refusal with its own sentence, not a code.
         if (!res.ok || !res.data || !res.data.ticket_number) { send.disabled = false; send.textContent = 'Send'; err.textContent = S.sentenceOf(res) || words(res.status === 0 ? 'network' : res.status === 429 ? 'rate_limited' : 'generic'); err.hidden = false; return; }

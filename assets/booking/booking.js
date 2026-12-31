@@ -238,7 +238,7 @@
     already_reviewed: "You've already reviewed this visit. Thank you.",
     generic: 'Something went wrong. Please try again.'
   };
-  // Refusals whose way on is the app: a "Get the app" link shows under them.
+  // Refusals whose way on is the app: a "Download the app" link shows under them.
   var IN_THE_APP = { finish_in_app: 1, deposit_in_app: 1, service_in_app: 1, book_in_app: 1, tax_in_app: 1, booking_consent_required: 1, web_booking_off: 1, not_enabled: 1 };
   // The server's answers to 'pay' itself that are a plain no before anything
   // reached the card (web-booking-pay, web_service_problem 378). They count
@@ -397,7 +397,7 @@
           try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
           return { ok: r.ok, status: r.status, data: data };
         });
-      }, function () { return { ok: false, status: 0, data: null }; });
+      }).catch(function () { return { ok: false, status: 0, data: null }; }); // cut off on its way is no answer too
     };
     return (opts.auth || opts.known ? refreshIfNeeded() : Promise.resolve(null)).then(function () {
       if (opts.auth && !session) return { ok: false, status: 401, data: { code: 'signed_out' } };
@@ -420,8 +420,12 @@
         headers: { apikey: KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' },
         body: JSON.stringify(args || {})
       }).then(function (r) {
-        return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
-      }, function () { return { ok: false, status: 0, data: null }; });
+        return r.text().then(function (t) {
+          var data = null;
+          try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
+          return { ok: r.ok, status: r.status, data: data };
+        });
+      }).catch(function () { return { ok: false, status: 0, data: null }; });
     });
   }
   var API = {
@@ -1431,13 +1435,13 @@
   }
 
   // ---------------------------------------------------------------------
-  // The "Get the app" card (decision 21, and the owner's Dec 5 2026 "pull
+  // The "Download the app" card (decision 21, and the owner's Dec 5 2026 "pull
   // into the app" items 2 and 3): the logo in its glass pill, the card's
   // words, the email to sign in with, and what only the app does. Used on
   // "You're booked" and on "Your booking" (/visit/); always below the
   // booking's own details and actions, never in front of them.
   // ---------------------------------------------------------------------
-  // Where "Get the app" goes. The link page knows the pro (BNSStore.appLink,
+  // Where "Download the app" goes. The link page knows the pro (BNSStore.appLink,
   // section 4.2). Elsewhere (/visit/): /get/ on a phone (the App Store or
   // Google Play for that phone) and /book/app on a computer (it points to
   // both stores). Never the same page's own link, which no app opens.
@@ -2760,8 +2764,9 @@
         if (B.showWords !== shownWords || ui.going || ui.slot !== B.slot) return;
         if (res.ok && res.data) { B.showWords(res.data.words); return; }
         // The server refuses this service already: said now, not after the card is typed.
-        if (res.status === 403 || res.status === 409) { idle(ui); say(res); bookBtn.disabled = true; }
-      }, function () { /* an answer cut off is no answer: Book says so, and the next tap asks again */ }); };
+        if (res.status === 403 || res.status === 409) { idle(ui); say(res); bookBtn.disabled = true; return; }
+        B.wordsAsked = null; // no answer: Book asks again
+      }); };
       B.wordsAsked = guest ? Promise.resolve() : B.askWords();
       // The bot check is ready before Book asks for it.
       loadScript(TURNSTILE_JS).catch(function () {});
@@ -3062,18 +3067,19 @@
       btn.disabled = true;
       btn.setAttribute('data-sent', '1');
       btn.textContent = 'Booking';
-      // Only the server's own words are ever agreed to: wait for them, or ask once more.
+      // Only the server's own words are ever agreed to: wait for them, or ask again when the last question had no answer.
       if (!B.serverWords[wordsKey(f.serviceId)]) {
         var card0 = B.showWords;
-        B.wordsAsked.then(function () {
+        (B.wordsAsked || (B.wordsAsked = B.askWords())).then(function () {
           if (B.showWords !== card0) return;
           btn.disabled = false;
           btn.removeAttribute('data-sent');
           btn.textContent = 'Book';
           if (!B.serverWords[wordsKey(f.serviceId)]) {
             if (!B.ui.bookErr.hidden) { idle(B.ui); btn.disabled = true; return; }
+            // The sign in ended meanwhile: the email again, then this card.
+            if (!session) { askEmail(); return; }
             say('network');
-            B.wordsAsked = B.askWords();
             return;
           }
           if (B.ui.tick.checked) book(f, m, taxCents); else B.ui.readAgain(words(B.wordsWhy));
@@ -3201,6 +3207,10 @@
             } else if (!sr.ok && refused(sr)) {
               // Refused before any card: never on to 'pay'.
               return next(id, codeOf(sr) === 'signed_out' ? { kind: 'signin', code: 'signed_out' } : { kind: 'fail', code: codeOf(sr), res: sr, sure: true });
+            } else if (m.credit) {
+              // No answer, and the client saw "nothing today" because of a credit. 'pay' refuses a tax the client
+              // didn't see, and the policies cover the deposit, but only this answer says the credit is still there.
+              return next(id, { kind: 'fail', code: 'network', sure: true });
             }
             unpaid = null; // from here the payment decides, never this page
             return payAndSettle({ ctx: B.ctx, id: id, chooser: chooser, taxCents: taxCents }).then(function (r) { return next(id, r); });

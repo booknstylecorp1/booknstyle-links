@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8HolXZBoCCkEkWTRQm/459BrA9hCKjYtTnsajyIN2Y4='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-AbxgU/H+tB+qNAwFsG7Tqpb1YhdpaTUbovXaZ2M7Ow8='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://ebrxekhmlxlccuvcwiwb.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Open BookNStyle</title>
@@ -354,7 +354,16 @@
   } else if (storeFirst(false, 'Open BookNStyle')) {
     // The links in texts and emails land here on an iPhone without the app
     // (Dec 30 2026): the App Store on the gold button, never a dead address.
-    setTitle('Get the ', 'app');
+    setTitle('Download the ', 'app');
+    if (document.fonts && document.fonts.ready) {
+      var big = $('title');
+      big.style.overflowWrap = 'normal';
+      var fit = function () {
+        for (var size = parseFloat(getComputedStyle(big).fontSize); size > 20 && big.scrollWidth > big.clientWidth; size -= 2) big.style.fontSize = size - 2 + 'px';
+      };
+      fit();
+      document.fonts.ready.then(fit);
+    }
   }
 
   function setTitle(before, accentWord) {
@@ -392,7 +401,7 @@
     webAsk({ p_offer: null, p_booking: code }, function () {
       document.title = 'Your booking · BookNStyle';
       setTitle('Your ', 'booking');
-      $('sub').textContent = isPhone ? 'See it here, or get the app.' : 'See it here, or get the app on your phone.';
+      $('sub').textContent = isPhone ? 'See it here, or download the app.' : 'See it here, or download the app on your phone.';
       var get = $('open');
       var view = document.createElement('a');
       view.id = 'view-booking';
@@ -402,7 +411,7 @@
       get.parentNode.insertBefore(view, get);
       get.className = 'btn btn--ghost btn--block';
       get.style.marginTop = '12px';
-      get.firstChild.nodeValue = 'Get the app ';
+      get.firstChild.nodeValue = 'Download the app ';
       $('qr').hidden = true;
     });
   }
@@ -427,7 +436,7 @@
       return;
     }
     setTitle("You're invited to ", 'join');
-    $('sub').textContent = 'A shop invited you to its team on BookNStyle. Get the app on this phone, then tap the invite link again. It opens your invite in the app, where you read it and choose whether to join.';
+    $('sub').textContent = 'A shop invited you to its team on BookNStyle. Download the app on this phone, then tap the invite link again. It opens your invite in the app, where you read it and choose whether to join.';
     var path = 'shop/join/' + token;
     $('open').href = onAndroid
       ? 'intent://' + path + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
@@ -458,7 +467,7 @@
       return;
     }
     setTitle('Your pro booked ', 'you');
-    $('sub').textContent = 'Get the app, then tap the link in your text or email again.';
+    $('sub').textContent = 'Download the app, then tap the link in your text or email again.';
     var path = 'offer/' + token;
     $('open').href = onAndroid
       ? 'intent://' + path + '#Intent;scheme=booknstyle;package=com.booknstyle.app;end'
@@ -466,7 +475,7 @@
     $('open').firstChild.nodeValue = 'Open your booking ';
     if (live) $('note').textContent = "Don't have the app yet?";
     if (storeFirst(onAndroid, 'Open your booking')) {
-      $('sub').textContent = 'Get the app, then tap the link in your text or email again to see the time and confirm.';
+      $('sub').textContent = 'Download the app, then tap the link in your text or email again to see the time and confirm.';
     }
   }
 
@@ -483,7 +492,7 @@
     inApp.href = $('open').href;
     inApp.textContent = words;
     $('open').href = store;
-    $('open').firstChild.nodeValue = 'Get the app ';
+    $('open').firstChild.nodeValue = 'Download the app ';
     $('note').textContent = 'Already have the app? ';
     $('note').appendChild(inApp);
     $('stores').hidden = true;

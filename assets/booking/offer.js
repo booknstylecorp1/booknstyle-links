@@ -67,7 +67,7 @@
     if (!C.OFFER_TOKEN.test(token)) { message('This booking link is incomplete', 'Copy the whole link from your text, or ask your pro to send it again.'); return; }
     API.offerOpen(token).then(function (open) {
       if (!open) {
-        message('Confirm this one in the app', 'Get the app, then open the link in your text or email again to see the time and confirm.', [el('a', { class: 'btn btn--gold btn--block', href: APP, rel: 'noopener', text: 'Get the app' })]);
+        message('Confirm this one in the app', 'Download the app, then open the link in your text or email again to see the time and confirm.', [el('a', { class: 'btn btn--gold btn--block', href: APP, rel: 'noopener', text: 'Download the app' })]);
         return null;
       }
       return API.context({}).then(function (c) {
@@ -153,7 +153,7 @@
       }
       var stop = me.stop;
       if (stop && offer.state === 'waiting') {
-        message("This account can't confirm it", stop.message || words(stop.code), [S.IN_THE_APP[stop.code] ? inApp('Get the app') : null, el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Use another email', on: { click: switchAccount } })]);
+        message("This account can't confirm it", stop.message || words(stop.code), [S.IN_THE_APP[stop.code] ? inApp('Download the app') : null, el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Use another email', on: { click: switchAccount } })]);
         return;
       }
       draw(typeof notice === 'string' || (notice && notice.data) ? notice : null);
@@ -194,7 +194,7 @@
     });
   }
   function cannot(res) {
-    message('Confirm this one in the app', S.wordsFor(res), [el('a', { class: 'btn btn--gold btn--block', href: APP, rel: 'noopener', text: 'Get the app' }), el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Try again', on: { click: begin } })]);
+    message('Confirm this one in the app', S.wordsFor(res), [el('a', { class: 'btn btn--gold btn--block', href: APP, rel: 'noopener', text: 'Download the app' }), el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Try again', on: { click: begin } })]);
   }
 
   function review(terms, ack, notice) {
@@ -276,7 +276,7 @@
       // Said by the card field, with it on the screen.
       if (!chooser.ready()) { chooser.say(words('card_incomplete')); S.keepInView(chooser.node, true); return; }
       chooser.say('');
-      confirm(ack, { tax: tax, today: today, mode: payment, terms: terms }, btn, err);
+      confirm(ack, { tax: tax, today: today, mode: payment, credit: credit, terms: terms }, btn, err);
     });
     if (another) { another = false; var cardH = chooser.node.querySelector('.bk-h3'); S.reveal(cardH, cardH); }
     else S.reveal(root, h);
@@ -320,6 +320,9 @@
         } else if (!sr.ok && S.refused(sr)) {
           // Refused before any card: never on to 'pay'.
           return next(id, codeOf(sr) === 'signed_out' ? { kind: 'signin', code: 'signed_out' } : { kind: 'fail', code: codeOf(sr), res: sr, sure: true });
+        } else if (m.credit) {
+          // No answer: only it says the credit that covers the fee is still there (booking.js book()).
+          return next(id, { kind: 'fail', code: 'network', sure: true });
         }
         return S.payAndSettle({ ctx: ctx, id: id, chooser: chooser, taxCents: m.tax }).then(function (r) { return next(id, r); });
       });

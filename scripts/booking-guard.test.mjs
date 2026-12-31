@@ -45,7 +45,7 @@ test('the banner shows per browser (decision 3)', async () => {
   assert.equal(bannerKind(UA.windows, 0), 'none');
 });
 
-test('"Continue here" hides the banner for 30 days; "Get the app" for the visit', async () => {
+test('"Continue here" hides the banner for 30 days; "Download the app" for the visit', async () => {
   const { bannerHidden, BANNER_HIDE_MS } = bannerRules(await read('index.html'));
   const day = 24 * 3600 * 1000;
   const now = Date.UTC(2026, 11, 4);
