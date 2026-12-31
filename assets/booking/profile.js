@@ -113,13 +113,14 @@
   // the ones already in, so what is there is drawn with the first view and the rest comes in below it.
   function read(card, api) {
     var id = encodeURIComponent(card.id);
+    function places() { return api.readKey('/rest/v1/public_locations?select=id,name,address,city,state,postal_code,time_zone,hide_address_until_booking,is_primary&profile_id=eq.' + id); }
     var asks = {
       facts: api.readKey('/rest/v1/profiles?select=id,headline,bio,rating,review_count,instagram_handle,tiktok_handle,founding_pro_at,created_at&limit=1&id=eq.' + id)
         .then(function (r) { return Array.isArray(r) ? r[0] || null : null; }),
       booked: api.rpc('get_pro_booking_count', { p_pro_id: card.id }),
       papers: api.rpc('pro_public_credentials', { p_pro_ids: [card.id] }),
       work: api.readKey('/rest/v1/portfolio_photos?select=id,photo_url,caption,sort_order&order=sort_order.asc,created_at.desc&profile_id=eq.' + id),
-      places: api.readKey('/rest/v1/public_locations?select=id,name,address,city,state,postal_code,time_zone,hide_address_until_booking,is_primary&profile_id=eq.' + id),
+      places: places(),
       hours: api.readKey('/rest/v1/business_hours?select=weekday,is_closed,open_time,close_time&profile_id=eq.' + id),
       reviews: api.rpc('get_pro_reviews', { p_pro_id: card.id })
     };
@@ -127,7 +128,7 @@
     Object.keys(asks).forEach(function (k) {
       asks[k] = asks[k].then(function (v) { got[k] = v === undefined ? null : v; return got[k]; });
     });
-    return { asks: asks, got: got };
+    return { asks: asks, got: got, places: places };
   }
   // The menu came after the first view: its title and the line about the rest.
   function lateMenu(view, menu) {

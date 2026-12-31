@@ -2167,7 +2167,7 @@
     // The review card was drawn again while the check was under way: nothing is
     // sent for the old one. What changed is said on the new one.
     function drawnAgain(ui, why) {
-      if (B.ui === ui && B.slot) return false;
+      if (B.ui === ui && B.slot && B.slot === ui.slot) return false;
       if (why && why.changed && B.slot && !reviewBox.hidden) showReview(true, 'service_changed');
       return true;
     }
@@ -2252,9 +2252,12 @@
     // Signed in: the client's own facts and the pro's tax, then the review
     // card. The card never shows without the tax read: a total that leaves
     // the tax out is never shown as the total.
+    // Until it is drawn, the card on the screen may be for another time: its Book rests.
     function toReview(quiet) {
+      restBook();
       if (!session && guestsWelcome()) {
         return factsReady().then(function (ok) {
+          if (tooLate()) return;
           if (!ok) { stuck(function () { toReview(quiet); }); return; }
           showReview(quiet);
           // Back after a reload while waiting for the code (Instagram, when the client goes to Mail).
@@ -2262,6 +2265,7 @@
         });
       }
       return Promise.all([loadMe(), factsReady()]).then(function (r) {
+        if (tooLate()) return;
         if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
         if (B.me.needs_details) { moreDetails(); return; }
         if (!r[1]) { stuck(function () { toReview(quiet); }); return; }
@@ -2270,6 +2274,14 @@
         showReview(quiet);
       });
     }
+    function restBook() {
+      if (!B.ui || sending()) return;
+      B.ui.bookBtn.disabled = true;
+      B.ui.bookBtn.removeAttribute('data-sent');
+    }
+    // An answer for the card that has nothing to draw any more: the client left the time, or a booking is on
+    // its way or not settled yet. A card drawn over that one would let them book, and pay, a second time.
+    function tooLate() { return !B.slot || B.unsettled || sending(); }
     function stuck(again) {
       clear(detailsBox);
       detailsBox.hidden = false;
@@ -2480,7 +2492,7 @@
       var sum = el('dl', { class: 'bk-sum' });
       function row(label, value, sub) {
         sum.appendChild(el('dt', { text: label }));
-        sum.appendChild(el('dd', {}, [value, sub ? el('span', { class: 'bk-help', text: sub }) : null]));
+        return sum.appendChild(el('dd', {}, [value, sub ? el('span', { class: 'bk-help', text: sub }) : null]));
       }
       row(isShop ? 'With' : 'Pro', name);
       row('Service', B.svc.name, durationText(B.svc.duration));
@@ -2489,12 +2501,13 @@
       var area = isShop ? [shopPage.shop.city, shopPage.shop.state].filter(Boolean).join(', ') : (place && place.area) || '';
       // A place whose address is public on the page says it here too (index.html streetOf).
       var street = (page.streetOf && page.streetOf(place && place.id)) || '';
-      if (street) row('Where', street); else if (area) row('Where', area, 'The full address shows once you book.');
+      var LATER = 'The full address shows once you book.';
+      var whereIs = street ? row('Where', street) : area ? row('Where', area, LATER) : null;
       top.appendChild(sum);
       top.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
 
       // Card or in person, when the pro takes both (225), the app's choice.
-      if (payOptions() === 'both' && f.mode !== 'deposit') top.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; remember(); showReview(true); }));
+      if (payOptions() === 'both' && f.mode !== 'deposit') top.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; remember(); if (B.ui.slot === B.slot) showReview(true); }));
 
       // The money, itemized (section 2, step 4), from the facts above. The
       // server decides every amount and checks them again before any charge.
@@ -2598,6 +2611,7 @@
       // The live parts of this card, for the booking steps (a card drawn
       // again replaces them, so an answer always lands on the card shown).
       var ui = B.ui = {
+        slot: B.slot, // the time this card is for
         bookBtn: bookBtn, bookErr: bookErr, tick: tick, facts: f, money: m, taxCents: taxCents, coding: null,
         form: function () { return form; },
         // The policies have to be read again: why, right under their box, with the box on the screen.
@@ -2610,6 +2624,15 @@
         code: function (draw) { form = null; clear(who); ui.coding = draw(who); },
         backToForm: function () { ui.coding = null; clearSaid(); drawForm(); form.node.querySelector('#bk-email').focus(); }
       };
+
+      // The pro may have moved, or made the place private, since the page was read: read again for this card.
+      if (whereIs && page.placeNow) page.placeNow(place && place.id).then(function (now) {
+        if (now === null || now === street || B.ui !== ui) return;
+        keepPlace(whereIs.getBoundingClientRect().bottom < 0 ? bookBtn : sum, function () {
+          clear(whereIs).appendChild(document.createTextNode(now || area));
+          if (!now) whereIs.appendChild(el('span', { class: 'bk-help', text: LATER }));
+        });
+      });
 
       // The server's own words for this service (web-booking-create 'words',
       // web_policy_words, 375): what the client reads is exactly what the
@@ -2649,7 +2672,8 @@
       var shownWords = B.showWords;
       B.askWords = function () { return API.words(f.serviceId, { payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }).then(function (res) {
         // Once the booking itself is on its way, its own answer decides.
-        if (B.showWords !== shownWords || ui.going) return;
+        // For a time the client has left meanwhile: that time's own card asks for its own.
+        if (B.showWords !== shownWords || ui.going || ui.slot !== B.slot) return;
         if (res.ok && res.data) { B.showWords(res.data.words); return; }
         // The server refuses this service already: said now, not after the card is typed.
         if (res.status === 403 || res.status === 409) { idle(ui); say(res); bookBtn.disabled = true; }
@@ -2695,7 +2719,8 @@
     var CODE_INSTEAD = { needs_code: 1, guest_off: 1, account_refused: 1, client_restricted: 1, account_limited: 1, account_closed: 1, client_dispute_open: 1 };
     function codeInstead(code) { return !!CODE_INSTEAD[code]; }
     function whyCode(code, res) { return code === 'needs_code' || code === 'guest_off' ? words('guest_off') : code === 'account_refused' ? words(code) : (res ? wordsFor(res) : words(code)) + ' ' + words('use_code'); }
-    function idle(ui) { ui.going = false; ui.bookBtn.disabled = false; ui.bookBtn.removeAttribute('data-sent'); ui.bookBtn.textContent = 'Book'; }
+    // Book is on again, but never for a time the client has left.
+    function idle(ui) { ui.going = false; ui.bookBtn.disabled = ui.slot !== B.slot; ui.bookBtn.removeAttribute('data-sent'); ui.bookBtn.textContent = 'Book'; }
     function joinAndBook() {
       var ui = B.ui;
       var v = ui.form().values();
@@ -2790,6 +2815,8 @@
     function signedInOnCard(ui, finish) {
       return Promise.all([loadMe(), taxReady()]).then(function (r) {
         if (B.ui !== ui) return;
+        // Another time was chosen while the code was on its way: that time's card first, then Book.
+        if (ui.slot !== B.slot) { toReview(); return; }
         if (!r[0]) { if (session) { ui.joined(); say('network'); } else askEmail(); return; }
         if (B.me.needs_details) { knownDetails(function () { signedInOnCard(ui, finish); }); return; }
         if (B.block) { showReview(); return; }
@@ -2953,6 +2980,7 @@
         B.wordsAsked.then(function () {
           if (B.showWords !== card0) return;
           btn.disabled = false;
+          btn.removeAttribute('data-sent');
           btn.textContent = 'Book';
           if (!B.serverWords[wordsKey(f.serviceId)]) {
             if (!B.ui.bookErr.hidden) { idle(B.ui); btn.disabled = true; return; }
