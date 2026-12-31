@@ -7,8 +7,12 @@
  * email code, and no link ever carries anything that can move money
  * (section 10). The actions are the server's own: cancel by policy (the
  * server cancel function, server change 7), the one free reschedule (the
- * app's reschedule-booking step), a new card (the web payment function), and
- * Report a problem (the app's create-support-ticket step).
+ * app's reschedule-booking step), a new card (the web payment function),
+ * Report a problem (the app's create-support-ticket step), the answer to a
+ * time the pro suggested (reschedule-booking again), and the review after the
+ * visit (web-booking-review). Each of the last two shows only when the
+ * server's answer about the booking has it. Messages with the pro stay in the
+ * app (the owner, Dec 30 2026).
  *
  * Text from the database is only ever set as text. No page spinners.
  */
@@ -87,8 +91,28 @@
   }
   // An action answered that the sign-in ended: the email code again, then this booking.
   function ended(res) { if (codeOf(res) !== 'signed_out' || S.session()) return false; signIn(words('signed_out')); return true; }
-  // "Not you?" or "Use another email": this browser forgets the sign-in.
-  function switchAccount() { S.signOut().then(function () { signIn(); }); }
+  // "Not you?" or "Use another email": this browser forgets the sign-in, and what was typed here.
+  function forget() { typed = null; next = ''; said = taken = ''; signIn(); }
+  function switchAccount() { S.signOut().then(forget); }
+
+  // What an email's button opens here, once: /visit/?b=...#time.
+  var PARTS = /^#(card|time|review|report)$/;
+  var next = ''; // the same, for a part to go back to after a sign-in or a reload of the booking
+  var said = ''; // a line for the top of the page, the next time it is drawn
+  var taken = ''; // the suggestion just refused because its time is gone, for the next drawing
+  // A review not posted yet, kept while the page is open: a sign-in that ends
+  // never loses it, and nobody else who signs in here sees it.
+  var typed = null;
+  function mine() {
+    var s = S.session();
+    var who = s ? String(s.user_id || s.email || '') : '';
+    if (!typed || (who && typed.who && typed.who !== who)) typed = { who: who, stars: 0, words: '' };
+    if (who) typed.who = who;
+    return typed;
+  }
+  function isTime(iso) { return typeof iso === 'string' && !isNaN(Date.parse(iso)); }
+  // The booking read again, a line said over it, and the part to go to.
+  function reload(line, part) { said = line || ''; next = part || ''; load(); }
 
   var booking = null;
   // The hold on the new card just saved was refused: { before (the booking said
@@ -120,14 +144,24 @@
         unsecured = null;
         if (note) S.keepNewCardNote(booking.id, null);
       } else if (!unsecured && note) unsecured = { before: note.before === true, fresh: false };
+      var at = next || (PARTS.test(location.hash) ? location.hash : '');
+      next = '';
+      if (at === '#time' && booking.suggested_time === null && !said) said = 'This was already answered or is no longer open. Your booking is as shown here.';
       draw();
-      // "Update card" on another page (#card): the card form, once.
-      if (location.hash === '#card') {
-        history.replaceState(history.state, '', location.pathname + location.search);
-        if (booking.status === 'confirmed' && booking.can_update_card) updateCard(document.getElementById('vs-panel'));
-      }
+      // "Update card" on another page (#card), or an email's button: that part, once.
+      if (PARTS.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
+      if (at) open(at);
     });
   }
+  function open(at) {
+    var panel = document.getElementById('vs-panel');
+    var card = document.getElementById(at === '#time' ? 'vs-time' : 'vs-review');
+    if (at === '#card') { if (booking.status === 'confirmed' && booking.can_update_card) updateCard(panel); }
+    else if (at === '#report') report(panel);
+    else if (card) S.reveal(card, card.firstChild);
+  }
+  // A second email's button, in the tab that already shows this booking.
+  window.addEventListener('hashchange', function () { if (booking && S.session() && PARTS.test(location.hash)) load(); });
 
   function draw() {
     done();
@@ -144,7 +178,19 @@
       live ? null : el('p', { class: 'vs-status' + (cancelled ? ' is-off' : ''), text: shown })
     ]);
     root.appendChild(head);
-    root.appendChild(el('div', { class: 'center' }, [S.whoLine('Signed in as', function () { signIn(); })]));
+    root.appendChild(el('div', { class: 'center' }, [S.whoLine('Signed in as', forget)]));
+    var line = said ? el('div', { class: 'bk-notice vs-said', role: 'status', text: said }) : null;
+    said = '';
+    if (line) root.appendChild(line);
+    var panel = el('div', { id: 'vs-panel' });
+    if (b.suggested_time && isTime(b.suggested_time.start_at)) {
+      // Its time is gone: asking for another is a message in the app, and only "Keep my time" is left to tap.
+      var gone = !!line && !!taken && taken === b.suggested_time.request_id;
+      var app = gone ? S.appLine('Download the app') : null;
+      if (app) root.appendChild(el('div', { class: 'vs-goneapp' }, [app]));
+      root.appendChild(timeCard(b.suggested_time, gone));
+    }
+    taken = '';
     // The hold on the card failed before the visit: said first, with the way to fix it.
     var declined = b.payment_status === 'hold_failed';
     // One line only. After a new card, a booking that said "declined" before may
@@ -153,17 +199,17 @@
     var newCard = another && unsecured && !(declined && !unsecured.before) ? S.newCardNote(another) : null;
     var cardNote = newCard || (declined && live ? el('div', { class: 'bk-notice' + (another ? ' bk-cardnote' : ''), role: 'status' }, [el('strong', { text: C.CARD_DECLINED.title + '. ' }), C.CARD_DECLINED.body + ' ', another]) : null);
     if (cardNote) root.appendChild(cardNote);
+    if (b.review) root.appendChild(reviewCard(b.review));
     var box = S.bookingBox(b);
     if (live) box.appendChild(S.calendarLink(b));
     root.appendChild(box);
     var pol = S.agreedPolicy(b);
     if (pol) root.appendChild(pol);
 
-    var panel = el('div', { id: 'vs-panel' });
     var actions = el('div', { class: 'vs-actions' });
     if (!cancelled && !over) {
       if (b.can_reschedule) actions.appendChild(el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: b.free_reschedule_left ? 'Reschedule, first one free' : 'Reschedule', on: { click: function () { reschedule(panel); } } }));
-      else actions.appendChild(el('p', { class: 'bk-help', text: b.reschedule_note || 'To move this booking, open it in the BookNStyle app.' }));
+      else moveNote(b).forEach(function (n) { actions.appendChild(n); });
       if (b.can_update_card) actions.appendChild(el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: declined ? C.CARD_DECLINED.button : 'Update card', on: { click: function () { updateCard(panel); } } }));
       // Cancel only with the server's own words for what the client keeps
       // and loses (cancel.lines, money included); otherwise the app or support.
@@ -188,6 +234,128 @@
     root.appendChild(S.appCard({ where: 'visit', email: (who && who.email) || '', pro: b.pro_name || b.shop_name || '' }));
     // The panel the card was typed in is far below it.
     if (cardNote && unsecured && unsecured.fresh) { unsecured.fresh = false; S.reveal(cardNote, cardNote); }
+    if (line) S.reveal(line, line);
+  }
+
+  // Why it can't move here. Messages with the pro are in the app, so words that
+  // send the client there come with the way to it. A server that still says
+  // "contact your pro" (before Dec 30 2026) gets the same words from the page;
+  // no pro's cutoff is over 7 days (036), so further ahead it is never "too close".
+  function moveNote(b) {
+    var note = b.reschedule_note || 'To move this booking, open it in the BookNStyle app.';
+    if (note === 'Please contact your pro to make changes.') {
+      note = (new Date(b.start_at).getTime() - Date.now() > 7 * 86400000 ? "This booking can't be moved online. Message " : "It's too close to your visit to move it online. Message ") + (b.pro_name || 'your pro') + ' in the app.';
+    }
+    var app = /[Mm]essage .+ in the app\.$/.test(note) ? S.appLine('Download the app') : null;
+    return [el('p', { class: 'bk-help', text: note })].concat(app ? [app] : []);
+  }
+
+  // ---- The time the pro suggested: one tap to take it or to keep theirs ---
+  function timeCard(t, gone) {
+    var b = booking;
+    var was = S.bookingWhen(b);
+    var wanted = S.bookingWhen({ start_at: t.start_at, time_zone: b.time_zone });
+    var zone = C.zoneNote(b.time_zone);
+    var yes = el('button', { type: 'button', class: 'btn btn--gold btn--block', text: 'Accept the new time' });
+    var no = el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Keep my time' });
+    var reason = typeof t.reason === 'string' ? t.reason.trim() : '';
+    function answer(btn, accept) {
+      yes.disabled = no.disabled = true;
+      btn.textContent = 'Saving';
+      API.answerTime(t.request_id, accept).then(function (res) {
+        if (ended(res)) return;
+        var d = res.data || {};
+        // Taken or kept only on the server's own yes; its sentence when it says no; else nobody knows.
+        if (res.ok && d.ok === true) reload(accept ? 'Your new time is saved: ' + (isTime(d.new_start_at) ? S.bookingWhen({ start_at: d.new_start_at, time_zone: b.time_zone }) : wanted) + '.' : 'Your appointment stays at ' + was + '.');
+        else {
+          if (accept && /^(slot_taken|outside_hours)$/.test(String(d.code))) taken = t.request_id;
+          reload(S.sentenceOf(res) || "We couldn't confirm that. This is your booking as it stands now.");
+        }
+      });
+    }
+    yes.addEventListener('click', function () { answer(yes, true); });
+    no.addEventListener('click', function () { answer(no, false); });
+    return el('div', { id: 'vs-time', class: 'bk-box vs-time' }, [
+      el('h2', { class: 'bk-h3', text: 'Your pro suggested a new time' }),
+      el('p', { class: 'vs-was', text: 'Now: ' + was }),
+      el('p', { class: 'vs-new' }, [el('span', { text: 'New time: ' }), wanted]),
+      zone ? el('p', { class: 'bk-help', text: zone }) : null,
+      reason ? el('p', { class: 'vs-reason', text: '\u201c' + reason + '\u201d' }) : null,
+      gone ? null : el('p', { class: 'bk-help', text: "No extra charge. Your booking fee carries over. This doesn't use your free reschedule." }),
+      gone ? null : yes, no
+    ]);
+  }
+
+  // ---- The review after the visit: the app's stars, words and rules -------
+  var STAR = 'M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z';
+  var STARS = ['Disappointing', 'Not great', 'OK', 'Good', 'Excellent']; // app/review/[appointmentId].tsx RATING_LABELS
+  function star() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var s = document.createElementNS(ns, 'svg');
+    var p = document.createElementNS(ns, 'path');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', STAR);
+    s.appendChild(p);
+    return s;
+  }
+  function reviewCard(r) {
+    var box = el('div', { id: 'vs-review', class: 'bk-box vs-review' });
+    if (r.state === 'done') {
+      var n = Math.max(1, Math.min(5, Math.round(Number(r.rating)) || 1));
+      var row = el('p', { class: 'vs-stars', role: 'img', 'aria-label': n + ' out of 5 stars' });
+      for (var i = 1; i <= 5; i++) row.appendChild(el('span', { class: 'vs-star' + (i <= n ? ' is-on' : '') }, [star()]));
+      box.appendChild(el('h2', { class: 'bk-h', text: 'Thanks for your review.' }));
+      box.appendChild(row);
+      if (r.comments) box.appendChild(el('p', { class: 'vs-words', text: r.comments }));
+      return box;
+    }
+    if (r.state === 'held') {
+      box.appendChild(el('h2', { class: 'bk-h', text: 'Not quite yet' }));
+      box.appendChild(el('p', { class: 'bk-lead', text: r.note || words('review_held') }));
+      return box;
+    }
+    var pick = el('div', { class: 'vs-stars', role: 'radiogroup', 'aria-label': 'Your rating' });
+    var says = el('p', { class: 'vs-says', text: 'Tap a star' });
+    var text = el('textarea', { id: 'vs-review-text', class: 'bk-input', rows: '4', maxlength: '1000', placeholder: 'What did you love? Any details for future clients?', value: mine().words });
+    var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
+    var post = el('button', { type: 'button', class: 'btn btn--gold btn--block', text: 'Post review' });
+    var rest = el('div', { hidden: true }, [
+      el('label', { class: 'bk-label', for: 'vs-review-text', text: 'Tell us more' }), text, err, post,
+      el('p', { class: 'bk-help center', text: 'Your first name and last initial show with your review.' })
+    ]);
+    var stars = STARS.map(function (label, i) {
+      var input = el('input', { type: 'radio', name: 'vs-star', class: 'vs-sr', value: String(i + 1), 'aria-label': (i + 1) + (i ? ' stars, ' : ' star, ') + label, checked: mine().stars === i + 1 });
+      input.addEventListener('change', function () { mine().stars = i + 1; show(); });
+      return pick.appendChild(el('label', { class: 'vs-star' }, [input, star()]));
+    });
+    function show() {
+      var n = mine().stars;
+      stars.forEach(function (s, i) { s.classList.toggle('is-on', i < n); });
+      says.textContent = n ? STARS[n - 1] : 'Tap a star';
+      rest.hidden = !n;
+    }
+    text.addEventListener('input', function () { mine().words = text.value; });
+    post.addEventListener('click', function () {
+      if (!mine().stars) { err.textContent = words('rating_needed'); err.hidden = false; return; }
+      err.hidden = true;
+      post.disabled = true;
+      post.textContent = 'Posting';
+      API.review(booking.id, mine().stars, text.value.trim()).then(function (res) {
+        if (ended(res)) { next = '#review'; return; }
+        if (res.ok || codeOf(res) === 'already_reviewed') { mine().stars = 0; mine().words = ''; reload('', '#review'); return; }
+        post.disabled = false;
+        post.textContent = 'Post review';
+        err.textContent = S.wordsFor(res);
+        err.hidden = false;
+      });
+    });
+    box.appendChild(el('h2', { class: 'bk-h', text: 'How was your visit?' }));
+    box.appendChild(pick);
+    box.appendChild(says);
+    box.appendChild(rest);
+    show();
+    return box;
   }
 
   // ---- Cancel by policy: the server's words, then the server's cancel ---

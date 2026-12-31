@@ -229,6 +229,13 @@
     code_first: 'Enter the code we emailed you first.',
     credit_found: 'Good news: your booking credit covers the booking fee. Please check the details below and book again.',
     id_photo_failed: "We couldn't add that photo. Please try another.",
+    // The review after the visit, on /visit/ (web-booking-review). The app's own words.
+    objectionable_content: 'Please remove offensive language and try again.',
+    rating_needed: 'Tap a star from 1 to 5.',
+    review_too_long: 'Please keep your review under 1,000 characters.',
+    not_yet: 'You can leave a review after your visit.',
+    review_held: 'You can rate this visit 3 days after your appointment.',
+    already_reviewed: "You've already reviewed this visit. Thank you.",
     generic: 'Something went wrong. Please try again.'
   };
   // Refusals whose way on is the app: a "Get the app" link shows under them.
@@ -470,6 +477,10 @@
     // The app's own server steps, unchanged: the one free reschedule and Report a problem.
     reschedule: function (id, startIso) { return call('reschedule-booking', { appointment_id: id, new_start_at: startIso }, { auth: true }); },
     report: function (b) { return call('create-support-ticket', b, { auth: true }); },
+    // The client's answer to the time their pro suggested: the same app step.
+    answerTime: function (requestId, accept) { return call('reschedule-booking', { request_id: requestId, accept: accept }, { auth: true }); },
+    // The review after the visit.
+    review: function (id, rating, comments) { return call('web-booking-review', { action: 'review', appointment_id: id, rating: rating, comments: comments || null }, { auth: true }); },
     // Cookieless visit counts (server change 10). Never waits, never retries.
     count: function (event, extra) {
       try {
@@ -1330,12 +1341,12 @@
   // The checkbox label with "BookNStyle Terms" as a link, the words unchanged.
   function labelWithTerms(node, text) { return linkWords(node, text, { 'BookNStyle Terms': TERMS_URL }); }
   // "Download the app", as the banner says it, quietly, under words that say this one is booked there. On a computer
-  // it goes to the store buttons on this same page.
-  function appLine() {
+  // it goes to the store buttons on this same page. `text`: other words for the same link.
+  function appLine(text) {
     var link = storeLink('service');
     var stores = link ? null : document.getElementById('stores');
     if (!link && !stores) return null;
-    var a = el('a', { class: 'bk-link bk-applink', href: link || '#stores', rel: 'noopener', text: 'Download the app' });
+    var a = el('a', { class: 'bk-link bk-applink', href: link || '#stores', rel: 'noopener', text: text || 'Download the app' });
     if (stores) a.addEventListener('click', function (e) {
       e.preventDefault();
       stores.hidden = false;
@@ -1377,6 +1388,8 @@
       // Cash at the appointment, as the choice and the app say it (lib/checkoutCopy.ts confirmedPaymentNote).
       if (b.pay_line) box.appendChild(el('p', { class: 'bk-help', text: b.payment_mode === 'cash' ? String(b.pay_line).replace(/^You pay (\$[\d,.]+) in person at your appointment\.$/, 'You pay $1 in cash at your appointment.') : b.pay_line }));
       if (b.card_last4) box.appendChild(el('p', { class: 'bk-help', text: cardName(b.card_brand, b.card_last4) }));
+      // What was charged or refunded since, in the server's words.
+      (Array.isArray(b.money_lines) ? b.money_lines : []).forEach(function (l) { if (typeof l === 'string' && l.trim()) box.appendChild(el('p', { class: 'bk-help bk-moneyline', text: l })); });
     }
     return box;
   }
