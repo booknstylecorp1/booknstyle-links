@@ -185,7 +185,7 @@
     // Dec 5 2026 items 2 and 3): the booking is already in the app under
     // this email, and what only the app does.
     var who = S.session();
-    root.appendChild(S.appCard({ where: 'visit', email: (who && who.email) || '' }));
+    root.appendChild(S.appCard({ where: 'visit', email: (who && who.email) || '', pro: b.pro_name || b.shop_name || '' }));
     // The panel the card was typed in is far below it.
     if (cardNote && unsecured && unsecured.fresh) { unsecured.fresh = false; S.reveal(cardNote, cardNote); }
   }

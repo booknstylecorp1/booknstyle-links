@@ -1400,7 +1400,7 @@
     var pill = el('div', { class: 'bk-pill' }, [el('img', { src: '/img/mark.png', alt: '' }), el('span', { text: 'BookNStyle' })]);
     var kids = [
       el('div', { class: 'bk-pill-wrap', 'aria-hidden': 'true' }, [pill]),
-      el('h2', { class: 'bk-app-h' }, [w.headlineBefore, el('em', { text: w.headlineItalic }), w.headlineAfter]),
+      el('h2', { class: 'bk-app-h' }, [w.headlineBefore + (opts.pro || w.anyPro) + ' ', el('em', { text: w.headlineItalic })]),
       el('p', { class: 'bk-help', text: w.line })
     ];
     // "This email", shown: the one the booking is under (item 2).
@@ -1412,7 +1412,7 @@
     // On a computer the link page's store badges sit right under this card
     // (no link here): no second button that only scrolls to them.
     if (link) kids.push(el('a', { class: 'btn btn--gold btn--block', href: link, rel: 'noopener', text: w.button }));
-    return el('aside', { class: 'bk-app', 'aria-label': 'Get the app' }, kids);
+    return el('aside', { class: 'bk-app', 'aria-label': 'Download the app' }, kids);
   }
 
   // Intake forms on the "You're booked" screen (decision 16), with the
@@ -1548,7 +1548,7 @@
     if (b) intakeForms(view, b, state);
     if (b) appOnlyForms(view, b);
     if (b && b.arrival_note) view.appendChild(el('p', { class: 'bk-note', text: b.arrival_note }));
-    view.appendChild(appCard({ where: 'booked', email: (session && session.email) || '' }));
+    view.appendChild(appCard({ where: 'booked', email: (session && session.email) || '', pro: b ? b.pro_name || b.shop_name || '' : '' }));
   }
   // Forms to sign stay in the app (the signature pad): said, never lost.
   function appOnlyForms(view, b) {
