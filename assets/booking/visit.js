@@ -92,13 +92,14 @@
   // An action answered that the sign-in ended: the email code again, then this booking.
   function ended(res) { if (codeOf(res) !== 'signed_out' || S.session()) return false; signIn(words('signed_out')); return true; }
   // "Not you?" or "Use another email": this browser forgets the sign-in, and what was typed here.
-  function forget() { typed = null; next = ''; said = ''; signIn(); }
+  function forget() { typed = null; next = ''; said = taken = ''; signIn(); }
   function switchAccount() { S.signOut().then(forget); }
 
   // What an email's button opens here, once: /visit/?b=...#time.
   var PARTS = /^#(card|time|review|report)$/;
   var next = ''; // the same, for a part to go back to after a sign-in or a reload of the booking
   var said = ''; // a line for the top of the page, the next time it is drawn
+  var taken = ''; // the suggestion just refused because its time is gone, for the next drawing
   // A review not posted yet, kept while the page is open: a sign-in that ends
   // never loses it, and nobody else who signs in here sees it.
   var typed = null;
@@ -145,7 +146,7 @@
       } else if (!unsecured && note) unsecured = { before: note.before === true, fresh: false };
       var at = next || (PARTS.test(location.hash) ? location.hash : '');
       next = '';
-      if (at === '#time' && booking.suggested_time === null && !said) said = 'That suggested time is no longer open. Your booking is as shown here.';
+      if (at === '#time' && booking.suggested_time === null && !said) said = 'This was already answered or is no longer open. Your booking is as shown here.';
       draw();
       // "Update card" on another page (#card), or an email's button: that part, once.
       if (PARTS.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
@@ -182,7 +183,14 @@
     said = '';
     if (line) root.appendChild(line);
     var panel = el('div', { id: 'vs-panel' });
-    if (b.suggested_time && isTime(b.suggested_time.start_at)) root.appendChild(timeCard(b.suggested_time));
+    if (b.suggested_time && isTime(b.suggested_time.start_at)) {
+      // Its time is gone: asking for another is a message in the app, and only "Keep my time" is left to tap.
+      var gone = !!line && !!taken && taken === b.suggested_time.request_id;
+      var app = gone ? S.appLine('Download the app') : null;
+      if (app) root.appendChild(el('div', { class: 'vs-goneapp' }, [app]));
+      root.appendChild(timeCard(b.suggested_time, gone));
+    }
+    taken = '';
     // The hold on the card failed before the visit: said first, with the way to fix it.
     var declined = b.payment_status === 'hold_failed';
     // One line only. After a new card, a booking that said "declined" before may
@@ -243,7 +251,7 @@
   }
 
   // ---- The time the pro suggested: one tap to take it or to keep theirs ---
-  function timeCard(t) {
+  function timeCard(t, gone) {
     var b = booking;
     var was = S.bookingWhen(b);
     var wanted = S.bookingWhen({ start_at: t.start_at, time_zone: b.time_zone });
@@ -259,7 +267,10 @@
         var d = res.data || {};
         // Taken or kept only on the server's own yes; its sentence when it says no; else nobody knows.
         if (res.ok && d.ok === true) reload(accept ? 'Your new time is saved: ' + (isTime(d.new_start_at) ? S.bookingWhen({ start_at: d.new_start_at, time_zone: b.time_zone }) : wanted) + '.' : 'Your appointment stays at ' + was + '.');
-        else reload(S.sentenceOf(res) || "We couldn't confirm that. This is your booking as it stands now.");
+        else {
+          if (accept && /^(slot_taken|outside_hours)$/.test(String(d.code))) taken = t.request_id;
+          reload(S.sentenceOf(res) || "We couldn't confirm that. This is your booking as it stands now.");
+        }
       });
     }
     yes.addEventListener('click', function () { answer(yes, true); });
@@ -270,8 +281,8 @@
       el('p', { class: 'vs-new' }, [el('span', { text: 'New time: ' }), wanted]),
       zone ? el('p', { class: 'bk-help', text: zone }) : null,
       reason ? el('p', { class: 'vs-reason', text: '\u201c' + reason + '\u201d' }) : null,
-      el('p', { class: 'bk-help', text: "No extra charge. Your booking fee carries over. This doesn't use your free reschedule." }),
-      yes, no
+      gone ? null : el('p', { class: 'bk-help', text: "No extra charge. Your booking fee carries over. This doesn't use your free reschedule." }),
+      gone ? null : yes, no
     ]);
   }
 

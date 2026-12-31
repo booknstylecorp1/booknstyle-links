@@ -285,6 +285,7 @@ a.bk-link { display: inline-flex; align-items: center; }
 .vs-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .vs-said { margin: 18px 0 0; }
 .vs-said:focus { outline: none; }
+.vs-goneapp { margin-top: 4px; }
 .bk-box + .bk-cardnote { margin-top: 14px; }
 .vs-time { background: linear-gradient(180deg, rgba(200, 149, 106, .13), rgba(200, 149, 106, .04)); border-color: var(--line); scroll-margin-top: 16px; }
 .vs-time .bk-h3 { margin: 0 0 14px; text-wrap: balance; }
