@@ -443,7 +443,7 @@
         var high = window.innerHeight;
         // 28: the fade over the bar (profile.css).
         var overName = $('pro-name').getBoundingClientRect().bottom > high - seen - 28;
-        var loose = !!list.querySelector('li.is-open') || high < 480 || seen > high * .3 || overName;
+        var loose = !!list.querySelector('li.is-open, li.bk-wait') || high < 480 || seen > high * .3 || overName;
         cta.classList.toggle('is-loose', loose);
         cta.style.setProperty('--pf-under', after + 'px');
         if (loose) root.style.removeProperty('--pf-bar'); else root.style.setProperty('--pf-bar', Math.round(seen) + 'px');

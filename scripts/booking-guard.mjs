@@ -20,11 +20,11 @@ export const BOOKING_FILES = [
 ];
 export const PAGES = ['index.html', '404.html', 'visit/index.html', 'pay-return/index.html'];
 
-// The banner words the owner chose (option 1, Dec 4 2026), exactly.
+// The banner words the owner chose (option 1, Dec 4 2026; line and button Dec 30 2026), exactly.
 export const BANNER_WORDS = {
   title: 'BookNStyle is even <em>better</em> in the app.',
-  line: 'Your details saved, reminders on time, and rebooking in a tap.',
-  get: 'Get the app',
+  line: 'Message your pro, get reminders and rebook in a tap.',
+  get: 'Download the app',
   stay: 'Continue here',
 };
 
@@ -107,7 +107,7 @@ export function bannerProblems(html) {
   const problems = [];
   if (!html.includes(`>${BANNER_WORDS.title}</h2>`)) problems.push('the banner title is not the chosen words');
   if (!html.includes(`>${BANNER_WORDS.line}</p>`)) problems.push('the banner line is not the chosen words');
-  if (!html.includes(`>${BANNER_WORDS.get}</a>`)) problems.push('the banner button is not "Get the app"');
+  if (!html.includes(`>${BANNER_WORDS.get}</a>`)) problems.push('the banner button is not "Download the app"');
   if (!html.includes(`>${BANNER_WORDS.stay}</button>`)) problems.push('the banner close is not "Continue here"');
   if (!/prefers-reduced-motion: reduce\)\s*\{[^@]*\.bn/.test(html)) problems.push('the banner ignores Reduce Motion');
   if (!bannerRules(html)) problems.push('the banner rules block is missing');

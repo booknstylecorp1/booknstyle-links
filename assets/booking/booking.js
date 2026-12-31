@@ -2,8 +2,8 @@
  *
  * Loaded by the booking page (index.html / 404.html, and so every
  * /book/<handle> page) only when the web booking switch is on for that page
- * and the client taps a service or the gold button, so the first view stays
- * small inside Instagram and TikTok. Also loaded by the "Your booking" page
+ * and either the page has been drawn and is idle, or the client taps a service or
+ * the gold button, so the first view stays small inside Instagram and TikTok. Also loaded by the "Your booking" page
  * (/visit/), which uses the shared parts below (window.BNSBook).
  *
  * The rules this file keeps (scripts/booking-guard.mjs on the links site checks the
@@ -179,7 +179,7 @@
     // Said over the times: the place picked before is no longer one of the pro's.
     place_changed: 'The place for this booking changed. Please pick a time again.',
     // The pro takes payment in person right now, and that one line was missing from the policies read first.
-    in_person_words: 'You pay this pro in person. Please read the policies once more and check the box.',
+    in_person_words: 'You pay this pro with cash at the appointment. Please read the policies once more and check the box.',
     outside_hours: "That time is outside your pro's hours. Please pick another time.",
     reschedule_refused: "This booking can't move to that time. Please check the reschedule policy, or message your pro in the app.",
     // The page doesn't know how a payment ended (the connection dropped, say):
@@ -189,7 +189,7 @@
     times_failed: "We couldn't load the open times. Check your connection and try again.",
     details_needed: 'We need a few more details before you book.',
     pay_choice_changed: 'This pro just changed how they take payment. Nothing was charged. Please check the details below and book again.',
-    book_in_app: 'This booking is paid in person right now, so it is made in the app. Nothing was charged.',
+    book_in_app: 'This booking is paid with cash at the appointment right now, so it is made in the app. Nothing was charged.',
     tax_in_app: 'This booking includes New York City sales tax, so it is made in the app for now. Nothing was charged.',
     tax_changed: 'The sales tax for this booking just changed. Nothing was charged. Please check the new total and book again.',
     in_progress: 'Your payment is already going through. Please wait a moment.',
@@ -547,6 +547,8 @@
   // already emailed the code), send (ask for one at once), verifyLabel, onOther (Use another email goes back to the form).
   // ---------------------------------------------------------------------
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // What a copied number, code or email can carry that nobody sees: direction marks, zero width signs, soft hyphens.
+  function unseen(v) { return String(v || '').replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, ''); }
   function signInCard(opts) {
     var box = clear(opts.container);
     var saved = opts.saved || {};
@@ -590,7 +592,7 @@
     }
     function send() {
       emailErr.hidden = true;
-      var value = emailIn.value.trim().toLowerCase();
+      var value = unseen(emailIn.value).trim().toLowerCase();
       if (!EMAIL.test(value)) { emailErr.textContent = 'Please enter a valid email.'; emailErr.hidden = false; emailIn.focus(); return; }
       sendBtn.disabled = true;
       sendBtn.textContent = 'Sending';
@@ -645,6 +647,14 @@
       var digits = codeIn.value.replace(/\D/g, '').slice(0, 6);
       if (digits !== codeIn.value) codeIn.value = digits;
       if (digits.length === 6) verify();
+    });
+    // Copied with a space or a sign nobody sees: the field takes 6 characters, so its last digit would be cut off.
+    codeIn.addEventListener('paste', function (e) {
+      var digits = String((e.clipboardData && e.clipboardData.getData('text')) || '').replace(/\D/g, '');
+      if (digits.length !== 6) return;
+      e.preventDefault();
+      codeIn.value = digits;
+      verify();
     });
     codeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); verify(); } });
     resendBtn.addEventListener('click', send);
@@ -742,9 +752,12 @@
   // A new client with no code (379, the owner's ask of Dec 30 2026): one short
   // form on the booking card. Sent once, on Book (API.guest).
   // ---------------------------------------------------------------------
-  // The server's own rule (_shared/webGuest.ts usPhone): "(518) 555-0123", or null.
+  // The server's own rule (_shared/webGuest.ts usPhone): "(518) 555-0123", or null. Contacts and other pages
+  // write a number with other dashes and with marks nobody sees: every dash is "-" here, and the marks go.
   function usPhone(v) {
-    if (typeof v !== 'string' || v.length > 40 || !/^[\d\s().+-]+$/.test(v)) return null;
+    if (typeof v !== 'string') return null;
+    v = unseen(v).replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/[\u058A\u05BE\u1806\u2010-\u2015\u2043\u207B\u208B\u2212\u2E3A\u2E3B\u301C\u3030\u30FC\uFE31\uFE32\uFE58\uFE63\uFF0D]/g, '-');
+    if (v.length > 40 || !/^[\d\s().+-]+$/.test(v)) return null;
     var d = v.replace(/\D/g, '');
     if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
     if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(d) || /^.11/.test(d)) return null;
@@ -768,7 +781,7 @@
       var helpId = help ? input.id + '-help' : '';
       if (helpId) input.setAttribute('aria-describedby', helpId);
       var f = fields[name] = { input: input, err: err, helpId: helpId };
-      var put = function () { typed[name] = input.type === 'checkbox' ? input.checked : input.value; if (!err.hidden && !problem(name)) say(f, ''); o.onType(); };
+      var put = function () { typed[name] = input.type === 'checkbox' ? input.checked : name === 'email' ? unseen(input.value) : input.value; if (!err.hidden && !problem(name)) say(f, ''); o.onType(); };
       input.addEventListener('input', put);
       input.addEventListener('change', put);
       return el('div', { class: 'bk-field' }, [label ? el('label', { class: 'bk-label', for: input.id, text: label }) : null, input, help ? el('p', { id: helpId, class: 'bk-help', text: help }) : null, err]);
@@ -833,7 +846,7 @@
       },
       say: function (name, text) { say(fields[name], text); return fields[name].input; },
       values: function () {
-        return { email: email.value.trim().toLowerCase(), phone: usPhone(phone.value), first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: age.checked };
+        return { email: unseen(email.value).trim().toLowerCase(), phone: usPhone(phone.value), first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: age.checked };
       }
     };
   }
@@ -1292,7 +1305,7 @@
   // How the client pays a pro who takes card and cash (225).
   function payChoice(name, chosen, onPick) {
     var g = el('div', { class: 'bk-cards', role: 'radiogroup', 'aria-label': 'How you pay ' + name }, [el('h3', { class: 'bk-h3', text: 'How you pay ' + name })]);
-    [['card', 'Card'], ['in_person', 'In person']].forEach(function (c) {
+    [['card', 'Card'], ['in_person', C.CHECKOUT_PAY_COPY.cash]].forEach(function (c) {
       var i = el('input', { type: 'radio', name: 'bk-pay', id: 'bk-pay-' + c[0], checked: c[0] === chosen, class: 'bk-check-input' });
       i.addEventListener('change', function () { onPick(c[0]); });
       g.appendChild(el('label', { class: 'bk-radio', for: 'bk-pay-' + c[0] }, [i, el('span', { text: c[1] })]));
@@ -1316,10 +1329,21 @@
   }
   // The checkbox label with "BookNStyle Terms" as a link, the words unchanged.
   function labelWithTerms(node, text) { return linkWords(node, text, { 'BookNStyle Terms': TERMS_URL }); }
-  // "Get the app", quietly, under words that say this one is booked there.
+  // "Get the app", quietly, under words that say this one is booked there. On a computer
+  // it goes to the store buttons on this same page.
   function appLine() {
     var link = storeLink('service');
-    return link ? el('a', { class: 'bk-link bk-applink', href: link, rel: 'noopener', text: 'Get the app' }) : null;
+    var stores = link ? null : document.getElementById('stores');
+    if (!link && !stores) return null;
+    var a = el('a', { class: 'bk-link bk-applink', href: link || '#stores', rel: 'noopener', text: 'Get the app' });
+    if (stores) a.addEventListener('click', function (e) {
+      e.preventDefault();
+      stores.hidden = false;
+      keepInView(stores, true);
+      var first = stores.querySelector('a');
+      if (first) first.focus({ preventScroll: true });
+    });
+    return a;
   }
 
   // ---------------------------------------------------------------------
@@ -1350,7 +1374,8 @@
       if (typeof b.fee_cents === 'number') mrow('Booking fee', b.credit_used ? 'Covered by credit' : money(b.fee_cents));
       box.appendChild(mt);
       // How the price is paid, in the server's words for this booking now.
-      if (b.pay_line) box.appendChild(el('p', { class: 'bk-help', text: b.pay_line }));
+      // Cash at the appointment, as the choice and the app say it (lib/checkoutCopy.ts confirmedPaymentNote).
+      if (b.pay_line) box.appendChild(el('p', { class: 'bk-help', text: b.payment_mode === 'cash' ? String(b.pay_line).replace(/^You pay (\$[\d,.]+) in person at your appointment\.$/, 'You pay $1 in cash at your appointment.') : b.pay_line }));
       if (b.card_last4) box.appendChild(el('p', { class: 'bk-help', text: cardName(b.card_brand, b.card_last4) }));
     }
     return box;
@@ -1400,7 +1425,7 @@
     var pill = el('div', { class: 'bk-pill' }, [el('img', { src: '/img/mark.png', alt: '' }), el('span', { text: 'BookNStyle' })]);
     var kids = [
       el('div', { class: 'bk-pill-wrap', 'aria-hidden': 'true' }, [pill]),
-      el('h2', { class: 'bk-app-h' }, [w.headlineBefore, el('em', { text: w.headlineItalic }), w.headlineAfter]),
+      el('h2', { class: 'bk-app-h' }, [w.headlineBefore + (opts.pro || w.anyPro) + ' ', el('em', { text: w.headlineItalic })]),
       el('p', { class: 'bk-help', text: w.line })
     ];
     // "This email", shown: the one the booking is under (item 2).
@@ -1412,7 +1437,7 @@
     // On a computer the link page's store badges sit right under this card
     // (no link here): no second button that only scrolls to them.
     if (link) kids.push(el('a', { class: 'btn btn--gold btn--block', href: link, rel: 'noopener', text: w.button }));
-    return el('aside', { class: 'bk-app', 'aria-label': 'Get the app' }, kids);
+    return el('aside', { class: 'bk-app', 'aria-label': 'Download the app' }, kids);
   }
 
   // Intake forms on the "You're booked" screen (decision 16), with the
@@ -1548,7 +1573,7 @@
     if (b) intakeForms(view, b, state);
     if (b) appOnlyForms(view, b);
     if (b && b.arrival_note) view.appendChild(el('p', { class: 'bk-note', text: b.arrival_note }));
-    view.appendChild(appCard({ where: 'booked', email: (session && session.email) || '' }));
+    view.appendChild(appCard({ where: 'booked', email: (session && session.email) || '', pro: b ? b.pro_name || b.shop_name || '' : '' }));
   }
   // Forms to sign stay in the app (the signature pad): said, never lost.
   function appOnlyForms(view, b) {
@@ -1575,7 +1600,10 @@
   // =====================================================================
   // Booking on the link page
   // =====================================================================
+  var begun = false;
   function start(page) {
+    // This file may have been here a while, loaded quietly: the sign-in as another tab left it.
+    if (!begun) { begun = true; session = readJson('local', SESSION_KEY); C.configureWebSupabase({ token: session ? session.access_token : null }); }
     API.handle = page.shopHandle || page.handle || '';
     var B = {
       page: page,           // what the page read: { kind, handle, card, display, shopPage, proHandle, linkedPro }
@@ -1921,6 +1949,9 @@
       serviceChosen(li);
       services.forEach(function (x) { if (x.li) { opened(x, false); var t = x.li.querySelector('.bk-times'); if (t) t.parentNode.removeChild(t); } });
       if (B.restore && B.restore.svc !== s.key) B.restore = null;
+      // The page's own row and placeholders from the tap (index.html waitOn): these take their place, unmoved.
+      var here = li.querySelector('.bk-wait-box');
+      if (here) { li.removeChild(here); li.classList.remove('bk-wait'); }
       B.svc = s;
       B.idPath = null;
       B.slot = null;
@@ -1930,7 +1961,7 @@
       opened(s, true);
       hideAfterTimes();
       if (!byPage) API.count('service_chosen');
-      var times = el('div', { class: 'bk-times', role: 'group', 'aria-label': 'Choose a day and time for ' + s.name });
+      var times = el('div', { class: 'bk-times' + (here ? ' is-here' : ''), role: 'group', 'aria-label': 'Choose a day and time for ' + s.name });
       li.appendChild(times);
       if (s.inApp) {
         times.setAttribute('aria-label', s.name);
@@ -2226,6 +2257,12 @@
       stopTimer();
     }
 
+    // The pro this time is with, signed in: the server never books a pro with themselves, so the page
+    // says so before the card (a shop's owner may book their team).
+    function ownPage() {
+      var id = session && session.user_id;
+      return !!id && id === (isShop ? B.slot && B.slot.pro && B.slot.pro.proId : B.ctx.pro && B.ctx.pro.id);
+    }
     // ---- Step 3: the one screen, or the email and code -----------------
     function timeChosen(slot, quiet) {
       B.restore = null;
@@ -2236,7 +2273,7 @@
       API.count('time_chosen');
       var over = !quiet && B.svc.li.querySelectorAll('.bk-times > .bk-notice');
       if (over && over.length) keepPlace(B.svc.li.querySelector('.bk-slots') || B.svc.li, function () { Array.prototype.forEach.call(over, function (n) { n.parentNode.removeChild(n); }); });
-      stripeReady().catch(function () { /* asked again by the card step */ }); // never before a time; the card box opens sooner
+      if (!ownPage()) stripeReady().catch(function () { /* asked again by the card step */ }); // never before a time; the card box opens sooner
       hideBanner();
       panel.hidden = false;
       if (cta) cta.hidden = true;
@@ -2264,6 +2301,7 @@
           if (B.saved.stage === 'code' && B.saved.email) toCode({ why: B.saved.why, resumed: true });
         });
       }
+      if (ownPage()) { showReview(quiet); return Promise.resolve(); }
       return Promise.all([loadMe(), factsReady()]).then(function (r) {
         if (tooLate()) return;
         if (!r[0]) { if (session) { stuck(function () { toReview(quiet); }); return; } askEmail(quiet); return; }
@@ -2467,6 +2505,16 @@
       clear(detailsBox);
       reviewBox.hidden = false;
       // A client who can't book right now hears it before the card.
+      if (ownPage()) {
+        dropCard();
+        stopTimer();
+        clear(reviewBox);
+        reviewBox.appendChild(whoLine('Signed in as', notYou));
+        reviewBox.appendChild(el('p', { class: 'bk-notice bk-own', role: 'status', text: isShop && !teamPro ? "This time is with you, so you can't book it with your pro account. To try a booking, use a different email."
+          : "This is your own page, so you can't book here with your pro account. To try a booking, use a different email." }));
+        if (!quiet || another) reveal(reviewBox);
+        return;
+      }
       if (B.block) {
         dropCard();
         clear(reviewBox);
@@ -2506,7 +2554,7 @@
       top.appendChild(sum);
       top.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
 
-      // Card or in person, when the pro takes both (225), the app's choice.
+      // Card or cash at the appointment, when the pro takes both (225), the app's choice.
       if (payOptions() === 'both' && f.mode !== 'deposit') top.appendChild(payChoice(B.ctx.pro.name, B.choice, function (c) { B.choice = c; remember(); if (B.ui.slot === B.slot) showReview(true); }));
 
       // The money, itemized (section 2, step 4), from the facts above. The
@@ -2514,11 +2562,13 @@
       // A new client's own state isn't known yet: the total with the fee in it always shows.
       var taxCents = taxFor(f);
       var withTax = C.formatUsd(f.priceCents + taxCents);
+      // Within 48 hours the price is held right after Book (done() below, stripe-secure-holds).
+      var heldNow = C.heldRightAway(B.slot.start, f.priceCents + taxCents);
       var note = isShop
-        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit }))
+        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit, heldNow: heldNow }))
         : f.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(m.fee), creditCoversFee: credit, chosen: payOptions() === 'both' })
           : f.mode === 'deposit' ? C.depositPayNote({ deposit: C.formatUsd(f.depositCents) })
-            : C.cardHoldNote({ price: withTax, creditCoversFee: credit });
+            : C.cardHoldNote({ price: withTax, creditCoversFee: credit, heldNow: heldNow });
       top.appendChild(moneyBox({ mode: f.mode, priceCents: f.priceCents, taxCents: taxCents, taxLabel: taxLabel(), depositNow: m.depositNow, restHeld: isShop,
         fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: guest || priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: note }));
       if (B.me && B.me.voucher_note) top.appendChild(el('p', { class: 'bk-note', text: B.me.voucher_note }));
@@ -2819,7 +2869,7 @@
         if (ui.slot !== B.slot) { toReview(); return; }
         if (!r[0]) { if (session) { ui.joined(); say('network'); } else askEmail(); return; }
         if (B.me.needs_details) { knownDetails(function () { signedInOnCard(ui, finish); }); return; }
-        if (B.block) { showReview(); return; }
+        if (B.block || ownPage()) { showReview(); return; }
         var f = chosenFacts();
         var m = moneyNow(f);
         if (factsKey(f) !== B.factsKey || m.today !== ui.money.today || m.mode !== ui.money.mode) { showReview(false, m.credit ? 'credit_found' : 'amount_changed'); return; }

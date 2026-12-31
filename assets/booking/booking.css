@@ -9,6 +9,7 @@
 .bk-svc.is-open { background: rgba(200, 149, 106, .06); }
 .bk-svc > .svc-name, .bk-svc > .svc-price { pointer-events: none; }
 .bk-times { flex: 1 0 100%; min-width: 0; max-width: 100%; margin-top: 12px; cursor: default; animation: bk-in .45s var(--ease-out) both; }
+.bk-times.is-here { animation: none; } /* in the place of the page's own placeholders */
 @keyframes bk-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* The day strip */
