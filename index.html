@@ -218,12 +218,13 @@
   .bn-h em { font-style: italic; background: var(--grad-gold-text); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
   .bn-line { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
   .bn-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-  .bn-get { min-height: 44px; padding: 0 18px; font-size: 14px; }
-  .bn-x { min-height: 44px; padding: 0 10px; border: 0; background: none; cursor: pointer; color: var(--text-3); font: 500 13px var(--sans); }
+  .bn-get { min-height: 44px; padding: 0 18px; font-size: 14px; white-space: nowrap; }
+  .bn-x { min-height: 44px; padding: 0 10px; border: 0; background: none; cursor: pointer; color: var(--text-3); font: 500 13px var(--sans); white-space: nowrap; }
   .bn-x:hover { color: var(--champ-l); }
   @media (max-width: 379px) {
     .bn-actions { flex: 1 0 100%; justify-content: space-between; margin-left: 0; }
   }
+  @media (max-width: 343px) { .bn-get { padding: 0 12px; } .bn-x { padding: 0 4px; } }
   @media (prefers-reduced-motion: reduce) {
     .bn-reserve .bn { transform: none; transition: opacity .3s linear, visibility 0s .3s; }
     .bn-on .bn { transition: opacity .3s linear, visibility 0s; }
