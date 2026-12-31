@@ -259,7 +259,7 @@
     box.appendChild(agreeErr);
     agree.addEventListener('change', function () { if (agree.checked) agreeErr.hidden = true; });
     box.appendChild(el('p', { class: 'bk-consent-line', text: ack.button_line }));
-    var btn = el('button', { type: 'button', id: 'bk-book', class: 'btn btn--gold btn--block', text: 'Confirm and pay' });
+    var btn = el('button', { type: 'button', id: 'bk-book', class: 'btn btn--gold btn--block', text: 'Book' });
     var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
     box.appendChild(btn);
     box.appendChild(err);
@@ -289,7 +289,7 @@
     var started = null;
     function show(res) {
       btn.disabled = false;
-      btn.textContent = 'Confirm and pay';
+      btn.textContent = 'Book';
       err.textContent = typeof res === 'string' ? words(res) : S.wordsFor(res);
       err.hidden = false;
     }
