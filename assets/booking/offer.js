@@ -183,8 +183,9 @@
     if (!terms) { message(ENDED.not_found[0], ENDED.not_found[1]()); return; }
     if (terms.choices.indexOf(choice) < 0) { choice = terms.choices[0]; terms = C.offerTerms(offer, choice, copy); }
     var turn = outs;
-    // A client signed in already gets the words that also name the Privacy Policy (booking.js wantsPrivacy).
-    API.offerWords(token, terms.choices.length > 1 ? choice : null, !!S.wantsPrivacy && S.wantsPrivacy(me)).then(function (r) {
+    // A client signed in already gets the words that also name the Privacy Policy (booking.js wantsPrivacy), and
+    // the calm screen's short line from a server that knows it (calmFor). The card is drawn by what came back.
+    API.offerWords(token, terms.choices.length > 1 ? choice : null, !!S.wantsPrivacy && S.wantsPrivacy(me), !!S.calmFor && S.calmFor(ctx)).then(function (r) {
       if (turn !== outs) return;
       if (!r.ok || !r.data || !r.data.words) { cannot(r); return; }
       var w = r.data.words;
@@ -200,6 +201,7 @@
 
   function review(terms, ack, notice) {
     var h = head(proName() + ' ', 'booked you.');
+    var calm = !!S.calmFor && !!C.cleanKind && !!C.cleanKind(ack.label_version);
     var zone = offer.zone || 'America/New_York';
     var start = new Date(offer.start_at);
     if (notice) root.appendChild(el('p', { class: 'bk-notice', role: 'status', text: typeof notice === 'string' ? words(notice) : S.wordsFor(notice) }));
@@ -213,8 +215,14 @@
     (offer.services || []).forEach(function (s, i) { row(i ? '' : 'Service', s.name, S.money(s.price_cents)); if (i) dl.insertBefore(el('dt', { 'aria-hidden': 'true' }), dl.lastChild); });
     var p = offer.location || {};
     var place = [offer.shop && offer.shop.name, p.name, p.address, p.city, p.address_hidden ? p.state : null].filter(Boolean).join(', ');
-    row('Where', place, p.address_hidden ? C.ADDRESS_HIDDEN_LINE : null);
+    row('Where', place, p.address_hidden ? (calm ? C.CLEAN.addressLater : C.ADDRESS_HIDDEN_LINE) : null);
     box.appendChild(dl);
+    // On the calm screen nothing stands under Book, so the other two answers are up here, beside the time.
+    var no = el('button', { type: 'button', class: 'bk-link', text: 'Not for me' });
+    var other = el('a', { class: 'bk-link bk-applink', href: APP, rel: 'noopener', text: 'Ask for another time in the app' });
+    var ways = el('div', { class: 'bk-links' + (calm ? ' bk-ways' : '') }, [other, no]);
+    no.addEventListener('click', function () { notForMe(calm ? ways : box.lastChild, no); });
+    if (calm) box.appendChild(ways);
     var held = el('p', { class: 'bk-hold', role: 'status' });
     function holdText() {
       var now = new Date(Date.now() + skew);
@@ -236,17 +244,24 @@
     var deposit = terms.mode === 'deposit' || (offer.shop && terms.depositCents > 0) ? terms.depositCents : 0;
     var today = told ? Number(told.due_now_cents) || 0 : feeNow + deposit;
     var withTax = C.formatUsd(terms.priceCents + tax);
-    var note = terms.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(fee), creditCoversFee: credit, chosen: terms.choices.length > 1 })
+    var shopName = offer.shop && offer.shop.name;
+    var rest = Math.max(0, terms.priceCents - deposit) + tax;
+    var soon = function (cents) { return C.heldRightAway(start, cents, Date.now() + skew); };
+    var note = calm && shopName && !deposit ? C.shopCardHoldNote({ shopName: shopName, price: withTax, creditCoversFee: credit, heldNow: soon(terms.priceCents + tax) })
+      : calm && shopName ? '' : terms.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(fee), creditCoversFee: credit, chosen: terms.choices.length > 1 })
       : deposit > 0 ? C.depositPayNote({ deposit: C.formatUsd(deposit) }) : C.cardHoldNote({ price: withTax, creditCoversFee: credit, heldNow: C.heldRightAway(start, terms.priceCents + tax, Date.now() + skew) });
     box.appendChild(S.moneyBox({ mode: terms.mode, priceCents: terms.priceCents, taxCents: tax, taxLabel: offer.sales_tax_label || 'NYC sales tax', depositNow: deposit, restHeld: !!offer.shop,
-      fee: fee, credit: credit, feeNow: feeNow, today: today, allIn: !(me.display && me.display.all_in === false), who: terms.policyName, note: note }));
+      fee: fee, credit: credit, feeNow: feeNow, today: today, allIn: !(me.display && me.display.all_in === false), who: terms.policyName, calm: calm,
+      note: !calm ? note : C.cleanPayLine({ shop: shopName, mode: terms.mode, price: withTax, deposit: deposit > 0 || terms.mode === 'deposit', refundable: ack.deposit_refundable === true,
+        rest: rest > 0 ? C.formatUsd(rest) : '', heldNow: soon(deposit > 0 ? rest : terms.priceCents + tax) }) }));
 
     if (me.voucher_note) box.appendChild(el('p', { class: 'bk-note', text: me.voucher_note }));
-    var pol = S.policyBox(offer.shop ? 'Shop policy' : 'Policies', ack, fee, credit);
-    box.appendChild(pol.node);
     var hasFee = (ack.lines || []).some(function (l) { return l.key === 'late_fee'; }) && terms.priceCents > 0;
     var late = C.lateConfirmLine({ startAt: offer.start_at, now: Date.now() + skew, lateFee: hasFee, noShowFee: hasFee, charger: offer.shop && offer.shop.name });
-    if (late) box.appendChild(el('p', { class: 'bk-note', text: late }));
+    var pol = calm ? S.policyFold(ack, { fee: fee, credit: credit, payment: note, late: late, salesTax: tax > 0 ? C.taxCollectedByLine(terms.policyName) : '' })
+      : S.policyBox(offer.shop ? 'Shop policy' : 'Policies', ack, fee, credit);
+    if (!calm) box.appendChild(pol.node);
+    if (late) box.appendChild(el('p', { class: 'bk-note' + (calm ? ' bk-soon' : ''), text: calm ? C.CLEAN.within24 : late }));
 
     var payment = deposit > 0 || credit ? 'setup' : 'payment';
     var plan = payment === 'payment' ? { mode: 'payment', amount: today } : { mode: 'setup' };
@@ -255,18 +270,16 @@
 
     var agree = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input' });
     var agreeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
-    box.appendChild(el('label', { class: 'bk-check bk-agree', for: 'bk-agree' }, [agree, S.labelWithTerms(el('span'), ack.label_text)]));
-    box.appendChild(agreeErr);
+    if (calm) { box.appendChild(pol.node); box.appendChild(agreeErr); }
+    box.appendChild(el('label', { class: 'bk-check bk-agree' + (calm ? ' bk-agree-calm' : ''), for: 'bk-agree' }, [agree, calm ? S.calmLabel(el('span'), ack.label_text, pol.show) : S.labelWithTerms(el('span'), ack.label_text)]));
+    if (!calm) box.appendChild(agreeErr);
     agree.addEventListener('change', function () { if (agree.checked) agreeErr.hidden = true; });
-    box.appendChild(el('p', { class: 'bk-consent-line', text: ack.button_line }));
+    if (!calm) box.appendChild(el('p', { class: 'bk-consent-line', text: ack.button_line }));
     var btn = el('button', { type: 'button', id: 'bk-book', class: 'btn btn--gold btn--block', text: 'Book' });
     var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
     box.appendChild(btn);
     box.appendChild(err);
-    var no = el('button', { type: 'button', class: 'bk-link', text: 'Not for me' });
-    var other = el('a', { class: 'bk-link bk-applink', href: APP, rel: 'noopener', text: 'Ask for another time in the app' });
-    box.appendChild(el('div', { class: 'bk-links' }, [other, no]));
-    no.addEventListener('click', function () { notForMe(box, no); });
+    if (!calm) box.appendChild(ways);
 
     holdText();
     tick = setInterval(function () { if (!btn.disabled) holdText(); }, 15000);
@@ -330,13 +343,15 @@
     }).catch(function () { if (started) next(started, { kind: 'checking' }); else show('network'); });
   }
 
-  function notForMe(box, btn) {
+  // Asked right under the links that lead to it (`after`).
+  function notForMe(after, btn) {
+    var box = after.parentNode;
     if (box.querySelector('.bk-ask')) return;
     var err = el('p', { class: 'bk-err', role: 'alert', hidden: true });
     var yes = el('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Not for me' });
     var ask = el('div', { class: 'bk-note bk-ask' }, [el('strong', { text: 'Not for you?' }), el('p', { class: 'bk-help', text: "We'll let " + proName() + ' know, and the time opens again.' }), err, yes,
       el('div', { class: 'bk-links' }, [el('button', { type: 'button', class: 'bk-link', text: 'Go back', on: { click: function () { box.removeChild(ask); btn.focus(); } } })])]);
-    box.appendChild(ask);
+    box.insertBefore(ask, after.nextSibling);
     S.reveal(ask, ask.firstChild);
     yes.addEventListener('click', function () {
       yes.disabled = true;

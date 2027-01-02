@@ -448,6 +448,7 @@
     // web-booking-create: the server's words for a service, then the booking (server changes 2, 8, 9)
     // ask: { payment_choice, location_id, start_at }, so the words carry the way to pay and that visit's sales tax.
     // ask.privacy_words: the words that also name the Privacy Policy (389); a server that doesn't know them gives the ones before.
+    // ask.clean_words (394): the calm screen's one short line; ask.guest_words: the one a new client ticked, with the 18 or older part.
     words: function (serviceId, ask) { return call('web-booking-create', Object.assign({ action: 'words', service_id: serviceId }, ask || {}), { auth: true }); },
     create: function (b) { return call('web-booking-create', Object.assign({ action: 'book' }, b), { auth: true }); },
     // A booking whose payment failed is let go at once, and only by the payment
@@ -464,7 +465,7 @@
     // its own "Not for me"; the confirm goes through the web function.
     offer: function (token) { return rpc('get_pro_added_offer', { p_token: token }); },
     offerDecline: function (token) { return rpc('decline_pro_added_visit', { p_token: token }); },
-    offerWords: function (token, choice, privacy) { return call('web-booking-create', Object.assign({ action: 'offer_words', token: token, payment_choice: choice || null }, privacy ? { privacy_words: true } : {}), { auth: true }); },
+    offerWords: function (token, choice, privacy, clean) { return call('web-booking-create', Object.assign({ action: 'offer_words', token: token, payment_choice: choice || null }, privacy ? { privacy_words: true } : {}, clean ? { clean_words: true } : {}), { auth: true }); },
     offerConfirm: function (b) { return call('web-booking-create', Object.assign({ action: 'offer_confirm' }, b), { auth: true }); },
     // web-booking-cancel: by policy; the server sends the pro's notice (server change 7)
     cancel: function (id) { return call('web-booking-cancel', { appointment_id: id }, { auth: true }); },
@@ -725,6 +726,11 @@
   var newHere = null; // the email whose account was made here
   function wantsPrivacy(me) { return !!(session && me && me.guest !== true && !(newHere && session.email === newHere) && typeof C.withPrivacyWords === 'function'); }
   function hasPrivacy(ack) { return !!ack && / Privacy Policy\.$/.test(ack.label_text); }
+  // The calm booking screen (394, owner approved Jan 1 2027): one box with one short line, the rest behind "Policies".
+  // Only with a server that says it knows those words, and never with an older core.js still in the browser's store.
+  function calmFor(ctx) { return !!ctx && ctx.clean_words === true && typeof C.withCleanWords === 'function'; }
+  // Which words these are: 'guest' and 'client' for the calm screen, 'privacy' or 'plain' for the screen of before.
+  function wordsKind(ack) { return !ack ? null : (C.cleanKind && C.cleanKind(ack.label_version)) || (hasPrivacy(ack) ? 'privacy' : 'plain'); }
   // What a new account agrees to (the server records the Terms date with it).
   var NEW_CLIENT_TERMS = 'By continuing, you agree to the BookNStyle Terms, which include an arbitration agreement, and confirm you have read the Privacy Policy.';
   // Text with some of its words as links, the words unchanged.
@@ -810,7 +816,8 @@
     return v.length <= 50 && LETTER.test(v) && !NAME_SIGNS.test(v) ? '' : 'Please enter your ' + which + ' name using letters.';
   }
   var GUEST_TERMS = NEW_CLIENT_TERMS.replace('By continuing,', 'By booking,');
-  // o: { typed (kept by the caller: first, last, email, phone, state, age), onType(), onCode() }
+  // o: { typed (kept by the caller: first, last, email, phone, state, age), onType(), onCode(), calm }
+  // calm: 18 or older is part of the one box over Book, which keeps typed.age.
   function guestForm(o) {
     var typed = o.typed;
     var fields = {};
@@ -854,12 +861,12 @@
       el('h3', { class: 'bk-h3', text: 'Your details' }),
       el('div', { class: 'bk-row2' }, [field('first', 'First name', first), field('last', 'Last name', last)]),
       field('email', 'Email', email),
-      field('phone', 'Phone', phone, 'So your pro can reach you about this visit.'),
+      field('phone', 'Phone', phone, o.calm ? '' : 'So your pro can reach you about this visit.'),
       field('state', 'State you live in', state)
     ]);
-    var ageErr = field('age', '', age);
-    form.appendChild(el('label', { class: 'bk-check', for: 'bk-age' }, [age, el('span', {}, [el('strong', { text: C.AGE_LABEL }), linkWords(el('span', { class: 'bk-help' }), C.AGE_HELPER, { 'Terms of Service': TERMS_URL })])]));
-    form.appendChild(ageErr);
+    var ageErr = o.calm ? null : field('age', '', age);
+    if (ageErr) form.appendChild(el('label', { class: 'bk-check', for: 'bk-age' }, [age, el('span', {}, [el('strong', { text: C.AGE_LABEL }), linkWords(el('span', { class: 'bk-help' }), C.AGE_HELPER, { 'Terms of Service': TERMS_URL })])]));
+    if (ageErr) form.appendChild(ageErr);
     form.appendChild(el('p', { class: 'bk-help bk-haveline' }, ['Have a BookNStyle account? ', code]));
     // The keyboard's Next and Done keys: on to the next field, never a half filled Book.
     var order = [first, last, email, phone];
@@ -876,6 +883,7 @@
       check: function () {
         var bad = null;
         ['first', 'last', 'email', 'phone', 'state', 'age'].forEach(function (name) {
+          if (!fields[name]) return;
           var text = problem(name);
           say(fields[name], text);
           if (text && !bad) bad = fields[name].input;
@@ -884,7 +892,7 @@
       },
       say: function (name, text) { say(fields[name], text); return fields[name].input; },
       values: function () {
-        return { email: unseen(email.value).trim().toLowerCase(), phone: usPhone(phone.value), first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: age.checked };
+        return { email: unseen(email.value).trim().toLowerCase(), phone: usPhone(phone.value), first_name: first.value.trim(), last_name: last.value.trim(), state: state.value, adult: o.calm ? typed.age === true : age.checked };
       }
     };
   }
@@ -1311,7 +1319,8 @@
   // (app/book/[stylistId].tsx Summary, lib/checkoutCopy.ts). Shown amounts
   // only: the server decides every amount and checks them before any charge.
   // o: { mode, priceCents, taxCents, taxLabel, depositNow, restHeld, fee,
-  //      credit, feeNow, today, allIn, who, note }
+  //      credit, feeNow, today, allIn, who, note, calm }
+  // calm: `note` is the one short payment line; who collects the tax is in the policies.
   // ---------------------------------------------------------------------
   function moneyBox(o) {
     var box = el('div');
@@ -1320,7 +1329,8 @@
     function row(t, label, value, cls) { t.appendChild(el('dt', { class: cls || '' }, [label])); t.appendChild(el('dd', { class: cls || '', text: value })); }
     if (o.allIn) {
       row(table(), 'Total', money(o.priceCents + o.taxCents + o.feeNow), 'bk-grand');
-      box.appendChild(el('p', { class: 'bk-help', text: C.allInFeeNote({ fee: fee, creditCoversFee: o.credit }) }));
+      var feeNote = (o.calm ? C.cleanFeeNote : C.allInFeeNote)({ fee: fee, creditCoversFee: o.credit });
+      if (feeNote) box.appendChild(el('p', { class: 'bk-help', text: feeNote }));
     }
     var t = table();
     row(t, o.mode === 'cash' ? 'Service price (cash to pro)' : 'Service price', money(o.priceCents));
@@ -1336,8 +1346,8 @@
     row(t, el('span', { class: 'bk-fee-label' }, [o.credit ? 'Booking ' : 'Booking fee (card ', el('span', { class: 'bk-keep' }, [o.credit ? 'fee' : 'today)', i])]), o.credit ? 'Covered by credit' : money(o.fee));
     row(t, 'Charged today', money(o.today), 'bk-total');
     box.appendChild(info);
-    if (o.note) box.appendChild(el('p', { class: 'bk-help', text: o.note }));
-    if (o.taxCents > 0) box.appendChild(el('p', { class: 'bk-help', text: C.taxCollectedByLine(o.who) }));
+    if (o.note) box.appendChild(el('p', { class: 'bk-help' + (o.calm ? ' bk-payline' : ''), text: o.note }));
+    if (o.taxCents > 0 && !o.calm) box.appendChild(el('p', { class: 'bk-help', text: C.taxCollectedByLine(o.who) }));
     return box;
   }
   // How the client pays a pro who takes card and cash (225).
@@ -1364,6 +1374,41 @@
     }
     draw(ack);
     return { node: node, draw: draw };
+  }
+  // The calm screen's one "Policies" row, closed at first. Every word is in the page all the time: the policy and its
+  // lines, then the payment in full, who collects the tax, the long line (button_line) and what is only for some.
+  // o: { fee, credit, payment, late, salesTax, idPhoto, guest, open }. draw(ack) changes the words in place.
+  function policyFold(ack, o) {
+    var text = el('p', { class: 'bk-policy-text' });
+    var lines = el('div', { class: 'bk-lines' });
+    var row = el('summary', { id: 'bk-policies', text: C.CLEAN.policies });
+    var node = el('details', { class: 'bk-polfold', open: !!o.open }, [row, el('div', { class: 'bk-policy' }, [el('h3', { class: 'bk-h3', text: C.CLEAN.cancellation }), text, lines])]);
+    function add(label, words) { if (words) lines.appendChild(el('p', { class: 'bk-line' }, [label ? el('strong', { text: label + '. ' }) : null, words])); }
+    function draw(a) {
+      text.textContent = typeof a.policy_text_shown === 'string' ? a.policy_text_shown : '';
+      clear(lines);
+      C.withBookingFeeRow(Array.isArray(a.lines) ? a.lines : [], C.bookingFeePolicyRow({ fee: C.formatUsd(o.fee), creditCoversFee: o.credit })).forEach(function (l) { add(l.label, l.text); });
+      add('', o.late);
+      add(C.CLEAN.payment, o.payment);
+      add(C.CLEAN.salesTax, o.salesTax);
+      add(C.ID_PHOTO_ROW_TITLE, o.idPhoto);
+      add(C.CLEAN.agreement, a.button_line);
+      // A wallet's own lines go here, last: they speak of "the policies above".
+      if (o.guest) lines.appendChild(linkWords(el('p', { class: 'bk-line' }), C.CLEAN.arbitration, { 'BookNStyle Terms': TERMS_URL }));
+    }
+    draw(ack);
+    return { node: node, draw: draw, show: function () { node.open = true; row.focus({ preventScroll: true }); try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ } } };
+  }
+  // The short line: the pro's policies open the row above, the two documents open beside the page. No link ticks the box.
+  function calmLabel(node, text, showPolicies) {
+    var at = C.cleanPolicyPlace(text);
+    if (!at) return labelWithTerms(node, text);
+    clear(node);
+    node.appendChild(document.createTextNode(text.slice(0, at[0])));
+    node.appendChild(el('a', { href: '#bk-policies', text: text.slice(at[0], at[1]), on: { click: function (e) { e.preventDefault(); showPolicies(); } } }));
+    var rest = linkWords(el('span'), text.slice(at[1]), { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL });
+    while (rest.firstChild) node.appendChild(rest.firstChild);
+    return node;
   }
   // The checkbox label with "BookNStyle Terms", and "Privacy Policy" where the words end with it, as links, the words unchanged.
   function labelWithTerms(node, text) { return linkWords(node, text, hasPrivacy({ label_text: text }) ? { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL } : { 'BookNStyle Terms': TERMS_URL }); }
@@ -1632,7 +1677,7 @@
     signOut: signOut, whoLine: whoLine, settleNow: settleNow, cardWords: cardWords, unsettledCard: unsettledCard, letGo: letGo, holdNow: holdNow, holdRefusedNote: holdRefusedNote, holdOnNewCard: holdOnNewCard, cardLink: cardLink, newCardNoteOf: newCardNoteOf, keepNewCardNote: keepNewCardNote, newCardNote: newCardNote, sessionIsFresh: sessionIsFresh, rememberPaying: rememberPaying, keepInView: keepInView,
     PAYING_KEY: PAYING_KEY, CHECKOUT_KEY: CHECKOUT_KEY, ERROR_WORDS: ERROR_WORDS,
     readJson: readJson, writeJson: writeJson, turnstileToken: turnstileToken, wordsFor: wordsFor, setTerms: setTerms, terms: function () { return termsVersion; },
-    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, wantsPrivacy: wantsPrivacy, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
+    cardChooser: cardChooser, payChoice: payChoice, moneyBox: moneyBox, policyBox: policyBox, labelWithTerms: labelWithTerms, wantsPrivacy: wantsPrivacy, calmFor: calmFor, wordsKind: wordsKind, policyFold: policyFold, calmLabel: calmLabel, payAndSettle: payAndSettle, sentenceOf: sentenceOf, refused: refused,
     bookingBox: bookingBox, bookingWhen: bookingWhen, calendarLink: calendarLink, agreedPolicy: agreedPolicy, confirmation: confirmation,
     keepTime: keepTime, intakeForms: intakeForms, appOnlyForms: appOnlyForms, appLine: appLine, IN_THE_APP: IN_THE_APP
   };
@@ -1664,7 +1709,9 @@
       toTimes: false,       // the client asked for another time: the times come into view once they are drawn
       placeGone: false,     // the place picked before is no longer one of the pro's: said over the times
       ownMode: undefined,   // the pro's own setting (card or cash), read only when they can be paid in person only right now
-      privacy: false,      // this card's words name the Privacy Policy (389)
+      kind: 'plain',       // which words this card shows (wordsKind)
+      noClean: false,      // the server doesn't know the calm screen's words after all: the screen of before, from then on
+      payKey: '',          // what the calm screen says about the payment, part of what the box is ticked for
       noPrivacy: false,    // the server doesn't know those words: the ones before, from then on
       wordsWhy: 'policy_changed', // why the box has to be checked again after the server's words came
       another: false,       // the client asked for another card: the card step opens on a new one
@@ -2478,14 +2525,22 @@
     // The server's words are for one way to pay, one place and one time.
     function wordsKey(serviceId) { return [serviceId, payOptions() === 'both' ? B.choice : '-', B.place ? B.place.id : '-', B.slot ? B.slot.start.getTime() : '-'].join('|'); }
     function factsKey(f) { return [f.mode, taxFor(f), f.priceCents, f.depositCents, f.depositCents > 0 ? !!f.depositRefundable : '-'].join('|'); }
-    // Those words, when they are the ones this card shows (with the Privacy Policy, or without).
-    function toldWords(serviceId) { var w = B.serverWords[wordsKey(serviceId)]; return w && hasPrivacy(w) === B.privacy ? w : null; }
+    // Those words, when they are the kind this card shows.
+    function toldWords(serviceId) { var w = B.serverWords[wordsKey(serviceId)]; return w && wordsKind(w) === B.kind ? w : null; }
     // The words for this card. A box ticked before the sign-in keeps the words it was ticked for.
     function wordsHere(f) {
-      B.privacy = false;
+      if (calmFor(B.ctx) && !B.noClean) {
+        var words31 = C.withPrivacyWords(buildAck(f));
+        B.kind = 'guest';
+        var asNew = toldWords(f.serviceId) || C.withCleanWords(words31, true);
+        if (!session || B.agreed === agreedKey(asNew)) return asNew;
+        B.kind = 'client';
+        return toldWords(f.serviceId) || C.withCleanWords(words31, false);
+      }
+      B.kind = 'plain';
       var before = toldWords(f.serviceId) || buildAck(f);
       if (B.noPrivacy || !wantsPrivacy(B.me) || B.agreed === agreedKey(before)) return before;
-      B.privacy = true;
+      B.kind = 'privacy';
       return toldWords(f.serviceId) || C.withPrivacyWords(buildAck(f));
     }
     // What is charged now, and how the card field must be set up (the
@@ -2552,7 +2607,7 @@
         w.label_text === shown.label_text && w.button_line === shown.button_line && w.policy_text_shown === shown.policy_text_shown &&
         lineWords({ lines: (w.lines || []).filter(function (l) { return l.key !== 'in_person'; }) }) === lineWords(shown);
     }
-    function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, lineWords(ack), B.factsKey]); }
+    function agreedKey(ack) { return JSON.stringify([ack.label_version, ack.label_text, ack.button_line, ack.policy_text_shown, lineWords(ack), B.factsKey, C.cleanKind && C.cleanKind(ack.label_version) ? B.payKey : '']); }
 
     // notice: a code whose words go at the top (the amounts just changed, say).
     // still: the page is not moved to that notice.
@@ -2586,8 +2641,22 @@
       var f = chosenFacts();
       var m = moneyNow(f);
       B.factsKey = factsKey(f);
-      var ack = B.ack = wordsHere(f);
       var credit = m.credit;
+      var taxCents = taxFor(f);
+      var withTax = C.formatUsd(f.priceCents + taxCents);
+      // Within 48 hours the price is held right after Book (done() below, stripe-secure-holds).
+      var heldNow = C.heldRightAway(B.slot.start, f.priceCents + taxCents);
+      var note = isShop
+        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit, heldNow: heldNow }))
+        : f.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(m.fee), creditCoversFee: credit, chosen: payOptions() === 'both' })
+          : f.mode === 'deposit' ? C.depositPayNote({ deposit: C.formatUsd(f.depositCents) })
+            : C.cardHoldNote({ price: withTax, creditCoversFee: credit, heldNow: heldNow });
+      var restCents = Math.max(0, f.priceCents - m.depositNow) + taxCents;
+      var payLine = C.cleanPayLine ? C.cleanPayLine({ shop: isShop ? shopPage.shop.name : null, mode: f.mode, price: withTax, deposit: m.depositNow > 0 || f.mode === 'deposit', refundable: f.depositRefundable === true,
+        rest: restCents > 0 ? C.formatUsd(restCents) : '', heldNow: m.depositNow > 0 ? C.heldRightAway(B.slot.start, restCents) : heldNow }) : '';
+      B.payKey = [payLine, note, credit].join('|');
+      var ack = B.ack = wordsHere(f);
+      var calm = B.kind === 'guest' || B.kind === 'client';
       var name = isShop ? (f.proName ? f.proName + ' at ' + shopPage.shop.name : shopPage.shop.name) : B.ctx.pro.name;
       var top = document.createDocumentFragment(); // above the card field
       var end = document.createDocumentFragment(); // below it
@@ -2608,7 +2677,7 @@
       var area = isShop ? [shopPage.shop.city, shopPage.shop.state].filter(Boolean).join(', ') : (place && place.area) || '';
       // A place whose address is public on the page says it here too (index.html streetOf).
       var street = (page.streetOf && page.streetOf(place && place.id)) || '';
-      var LATER = 'The full address shows once you book.';
+      var LATER = calm ? C.CLEAN.addressLater : 'The full address shows once you book.';
       var whereIs = street ? row('Where', street) : area ? row('Where', area, LATER) : null;
       top.appendChild(sum);
       top.appendChild(el('button', { type: 'button', class: 'bk-link', text: 'Change the time', on: { click: changeTime } }));
@@ -2619,17 +2688,8 @@
       // The money, itemized (section 2, step 4), from the facts above. The
       // server decides every amount and checks them again before any charge.
       // A new client's own state isn't known yet: the total with the fee in it always shows.
-      var taxCents = taxFor(f);
-      var withTax = C.formatUsd(f.priceCents + taxCents);
-      // Within 48 hours the price is held right after Book (done() below, stripe-secure-holds).
-      var heldNow = C.heldRightAway(B.slot.start, f.priceCents + taxCents);
-      var note = isShop
-        ? (m.depositNow > 0 ? null : C.shopCardHoldNote({ shopName: shopPage.shop.name, price: withTax, creditCoversFee: credit, heldNow: heldNow }))
-        : f.mode === 'cash' ? C.cashPayNote({ price: withTax, fee: C.formatUsd(m.fee), creditCoversFee: credit, chosen: payOptions() === 'both' })
-          : f.mode === 'deposit' ? C.depositPayNote({ deposit: C.formatUsd(f.depositCents) })
-            : C.cardHoldNote({ price: withTax, creditCoversFee: credit, heldNow: heldNow });
       top.appendChild(moneyBox({ mode: f.mode, priceCents: f.priceCents, taxCents: taxCents, taxLabel: taxLabel(), depositNow: m.depositNow, restHeld: isShop,
-        fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: guest || priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: note }));
+        fee: m.fee, credit: credit, today: m.today, feeNow: m.feeNow, allIn: guest || priceAllIn(), who: isShop ? shopPage.shop.name : B.ctx.pro.name, note: calm ? payLine : note, calm: calm }));
       if (B.me && B.me.voucher_note) top.appendChild(el('p', { class: 'bk-note', text: B.me.voucher_note }));
 
       // Who is booking: a new client's short form, or the sign-in this browser has.
@@ -2640,7 +2700,7 @@
         if (B.me && B.me.is_pro) who.appendChild(el('p', { class: 'bk-help', text: 'Signed in as a pro. You are booking as a client.' }));
       }
       function drawForm() {
-        form = guestForm({ typed: guestTyped(), onType: remember, onCode: function () { toCode({}); } });
+        form = guestForm({ typed: guestTyped(), onType: remember, onCode: function () { toCode({}); }, calm: calm });
         clear(who).appendChild(form.node);
       }
       if (guest) drawForm(); else whoIsBooking();
@@ -2652,7 +2712,7 @@
         var idIn = el('input', { id: 'bk-id', type: 'file', accept: 'image/jpeg,image/png,image/heic,image/heif,image/webp', class: 'bk-file' });
         var idState = el('p', { class: 'bk-help', role: 'status', text: B.idPath || B.idBlob ? 'ID photo added.' : '' });
         idBox.appendChild(el('h3', { class: 'bk-h3', text: C.ID_PHOTO_ROW_TITLE }));
-        idBox.appendChild(el('p', { class: 'bk-help', text: C.ID_PHOTO_CARD_TEXT }));
+        if (!calm) idBox.appendChild(el('p', { class: 'bk-help', text: C.ID_PHOTO_CARD_TEXT }));
         idBox.appendChild(idIn);
         idBox.appendChild(el('label', { class: 'btn btn--ghost btn--block', for: 'bk-id', text: 'Add a photo of your ID' }));
         idBox.appendChild(idState);
@@ -2671,35 +2731,44 @@
         top.appendChild(idBox);
       }
 
-      var pol = policyBox(isShop ? 'Shop policy' : 'Policies', ack, m.fee, credit);
+      var wasOpen = reviewBox.querySelector('.bk-polfold');
+      var pol = calm ? policyFold(ack, { fee: m.fee, credit: credit, payment: note, salesTax: taxCents > 0 ? C.taxCollectedByLine(isShop ? shopPage.shop.name : B.ctx.pro.name) : '',
+        idPhoto: !isShop && B.ctx.pro.requires_id ? C.ID_PHOTO_CARD_TEXT : '', guest: B.kind === 'guest', open: wasOpen && wasOpen.open })
+        : policyBox(isShop ? 'Shop policy' : 'Policies', ack, m.fee, credit);
       // The consent checkbox, right under the policies it is about.
       var tick = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input', checked: B.agreed === agreedKey(ack) });
       var agreeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
-      var tickText = labelWithTerms(el('span'), ack.label_text);
+      function putLabel(node, text) { return calm ? calmLabel(node, text, pol.show) : labelWithTerms(node, text); }
+      var tickText = putLabel(el('span'), ack.label_text);
+      // A new client's box says they are 18 or older too.
+      function ticked() { if (B.kind === 'guest') B.typed.age = tick.checked; }
+      ticked();
 
       // A note for the pro (optional): one quiet line until it is wanted.
       var noteIn = el('textarea', { id: 'bk-note', class: 'bk-input', rows: '2', maxlength: '500', 'aria-label': 'Note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name), value: B.saved.note || '' });
       noteIn.addEventListener('input', function () { B.saved.note = noteIn.value; remember(); });
       var noteBox = el('details', { class: 'bk-notebox', open: !!B.saved.note }, [
-        el('summary', { text: 'Add a note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name) + ' (optional)' }),
+        el('summary', { text: calm ? C.CLEAN.note : 'Add a note for ' + (isShop ? (f.proName || shopPage.shop.name) : B.ctx.pro.name) + ' (optional)' }),
         noteIn]);
 
       end.appendChild(noteBox);
       end.appendChild(pol.node);
-      end.appendChild(el('label', { class: 'bk-check bk-agree', for: 'bk-agree' }, [tick, tickText]));
-      end.appendChild(agreeErr);
+      // The calm screen has nothing between the box and Book: why the box is needed stands over it.
+      if (calm) end.appendChild(agreeErr);
+      end.appendChild(el('label', { class: 'bk-check bk-agree' + (calm ? ' bk-agree-calm' : ''), for: 'bk-agree' }, [tick, tickText]));
+      if (!calm) end.appendChild(agreeErr);
       // The line above the Book button, the button.
       var hold = el('p', { class: 'bk-hold', role: 'status', text: C.WEB_HOLD_TEXT });
-      end.appendChild(hold);
+      if (!calm) end.appendChild(hold);
       var consentLine = el('p', { class: 'bk-consent-line', text: ack.button_line });
-      end.appendChild(consentLine);
-      var newTerms = guest ? linkWords(el('p', { class: 'bk-consent-line bk-terms-line' }), GUEST_TERMS, { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL }) : null;
+      if (!calm) end.appendChild(consentLine);
+      var newTerms = guest && !calm ? linkWords(el('p', { class: 'bk-consent-line bk-terms-line' }), GUEST_TERMS, { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL }) : null;
       if (newTerms) end.appendChild(newTerms);
       var bookBtn = el('button', { type: 'button', id: 'bk-book', class: 'btn btn--gold btn--block', text: 'Book' });
       var bookErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
       end.appendChild(bookBtn);
       end.appendChild(bookErr);
-      tick.addEventListener('change', function () { B.agreed = tick.checked ? agreedKey(B.ack) : null; if (tick.checked) agreeErr.hidden = true; });
+      tick.addEventListener('change', function () { B.agreed = tick.checked ? agreedKey(B.ack) : null; ticked(); if (tick.checked) agreeErr.hidden = true; });
 
       // The card already typed stays, never taken off the page (Stripe's form empties itself when it is),
       // while what it is for is the same. Everything else is drawn around it.
@@ -2715,7 +2784,7 @@
       reviewBox.insertBefore(top, B.card.node);
       reviewBox.appendChild(end);
       B.card.say('');
-      startTimer(hold);
+      if (calm) stopTimer(); else startTimer(hold);
 
       // The live parts of this card, for the booking steps (a card drawn
       // again replaces them, so an answer always lands on the card shown).
@@ -2760,6 +2829,13 @@
         if (w.payment_choice && w.pay_options !== 'cash_only') B.choice = w.payment_choice;
         if (w.pay_options && B.place) B.place.pay_options = w.pay_options;
         B.serverWords[wordsKey(f.serviceId)] = w;
+        // The server went back to one that doesn't know the calm screen's words: the screen of before, with its line in
+        // view, and its box to tick. Said only to someone who had ticked this one.
+        if (calm && !(C.cleanKind(w.label_version))) {
+          B.noClean = true;
+          showReview(true, tick.checked ? 'policy_changed' : undefined, !bookBtn.disabled && reviewBox.contains(document.activeElement));
+          return 'rebuilt';
+        }
         if (typeof w.sales_tax_cents === 'number') B.taxTold[taxKey(f)] = w.sales_tax_cents;
         if (factsKey(chosenFacts()) !== B.factsKey) {
           // Not after a tap on Book: the page stays where the client is typing.
@@ -2770,25 +2846,26 @@
         B.wordsWhy = inPersonOnly(w, B.ack) ? 'in_person_words' : 'policy_changed';
         // A server without 389: the same words, only without the Privacy Policy. All of them were read and
         // agreed to in the longer ones, so the card shows the server's and a ticked box stays ticked.
-        var shorter = changed && B.privacy && !hasPrivacy(w) && sameWords(C.withPrivacyWords(w), B.ack);
-        if (B.privacy && !hasPrivacy(w)) B.noPrivacy = true;
-        B.privacy = hasPrivacy(w);
+        var shorter = changed && B.kind === 'privacy' && !hasPrivacy(w) && sameWords(C.withPrivacyWords(w), B.ack);
+        if (B.kind === 'privacy' && !hasPrivacy(w)) B.noPrivacy = true;
+        B.kind = wordsKind(w);
         B.ack = w;
         if (shorter) {
-          labelWithTerms(tickText, w.label_text);
+          putLabel(tickText, w.label_text);
           consentLine.textContent = w.button_line;
           changed = false;
         }
         if (!changed) { if (tick.checked) B.agreed = agreedKey(w); return 'same'; }
-        labelWithTerms(tickText, w.label_text);
+        putLabel(tickText, w.label_text);
         consentLine.textContent = w.button_line;
         pol.draw(w);
         tick.checked = false;
+        ticked();
         B.agreed = null;
         return 'changed';
       };
       var shownWords = B.showWords;
-      B.askWords = function () { return API.words(f.serviceId, Object.assign({ payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }, B.privacy ? { privacy_words: true } : {})).then(function (res) {
+      B.askWords = function () { return API.words(f.serviceId, Object.assign({ payment_choice: payOptions() === 'both' ? B.choice : null, location_id: !isShop && B.place ? B.place.id : null, start_at: B.slot.start.toISOString() }, B.kind === 'privacy' || (calm && wantsPrivacy(B.me)) ? { privacy_words: true } : {}, calm ? { clean_words: true } : {}, B.kind === 'guest' ? { guest_words: true } : {})).then(function (res) {
         // Once the booking itself is on its way, its own answer decides.
         // For a time the client has left meanwhile: that time's own card asks for its own.
         if (B.showWords !== shownWords || ui.going || ui.slot !== B.slot) return;
