@@ -1375,19 +1375,28 @@
     draw(ack);
     return { node: node, draw: draw };
   }
-  // The calm screen's one "Policies" row, closed at first. Every word is in the page all the time: the policy and its
-  // lines, then the payment in full, who collects the tax, the long line (button_line) and what is only for some.
+  // The calm screen's policies. In view (`view`), over the box (owner, Jan 1 2027): what the pro or shop wrote, whole,
+  // and the late cancel row. Behind the one "Policies" row (`node`), closed at first: the other lines in their order,
+  // then the payment in full, who collects the tax, the long line (button_line) and what is only for some. A pro who
+  // wrote nothing has the default words first in that row. Every word is in the page all the time, each of them once.
   // o: { fee, credit, payment, late, salesTax, idPhoto, guest, open }. draw(ack) changes the words in place.
   function policyFold(ack, o) {
-    var text = el('p', { class: 'bk-policy-text' });
+    var head = el('h3', { id: 'bk-policy', class: 'bk-h3', text: C.CLEAN.cancellation });
+    var seen = el('div', { class: 'bk-lines' });
+    var view = el('div', { class: 'bk-policy bk-polview' }, [head, seen]);
     var lines = el('div', { class: 'bk-lines' });
     var row = el('summary', { id: 'bk-policies', text: C.CLEAN.policies });
-    var node = el('details', { class: 'bk-polfold', open: !!o.open }, [row, el('div', { class: 'bk-policy' }, [el('h3', { class: 'bk-h3', text: C.CLEAN.cancellation }), text, lines])]);
-    function add(label, words) { if (words) lines.appendChild(el('p', { class: 'bk-line' }, [label ? el('strong', { text: label + '. ' }) : null, words])); }
+    var node = el('details', { class: 'bk-polfold', open: !!o.open }, [row, el('div', { class: 'bk-policy' }, [lines])]);
+    function line(label, words) { return el('p', { class: 'bk-line' }, [label ? el('strong', { text: label + '. ' }) : null, words]); }
+    function add(label, words) { if (words) lines.appendChild(line(label, words)); }
     function draw(a) {
-      text.textContent = typeof a.policy_text_shown === 'string' ? a.policy_text_shown : '';
+      var was = lines.textContent;
+      clear(seen);
       clear(lines);
-      C.withBookingFeeRow(Array.isArray(a.lines) ? a.lines : [], C.bookingFeePolicyRow({ fee: C.formatUsd(o.fee), creditCoversFee: o.credit })).forEach(function (l) { add(l.label, l.text); });
+      if (a.policy_text_shown && typeof a.policy_text_shown === 'string') (a.policy_text ? seen : lines).appendChild(el('p', { class: 'bk-policy-text', text: a.policy_text_shown }));
+      C.withBookingFeeRow(Array.isArray(a.lines) ? a.lines : [], C.bookingFeePolicyRow({ fee: C.formatUsd(o.fee), creditCoversFee: o.credit }))
+        .forEach(function (l) { if (l.key === 'late_fee') seen.appendChild(line(l.label, l.text)); else add(l.label, l.text); });
+      view.hidden = !seen.firstChild;
       add('', o.late);
       add(C.CLEAN.payment, o.payment);
       add(C.CLEAN.salesTax, o.salesTax);
@@ -1395,17 +1404,20 @@
       add(C.CLEAN.agreement, a.button_line);
       // A wallet's own lines go here, last: they speak of "the policies above".
       if (o.guest) lines.appendChild(linkWords(el('p', { class: 'bk-line' }), C.CLEAN.arbitration, { 'BookNStyle Terms': TERMS_URL }));
+      // Words behind the row that changed while the card is open are not left unseen.
+      if (was && was !== lines.textContent) node.open = true;
     }
     draw(ack);
-    return { node: node, draw: draw, show: function () { node.open = true; row.focus({ preventScroll: true }); try { node.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ } } };
+    return { view: view, node: node, draw: draw,
+      show: function () { node.open = true; if (view.hidden) { reveal(node); row.focus({ preventScroll: true }); } else reveal(head, head); } };
   }
-  // The short line: the pro's policies open the row above, the two documents open beside the page. No link ticks the box.
+  // The short line: the pro's policies come into view and open the row under them, the two documents open beside the page. No link ticks the box.
   function calmLabel(node, text, showPolicies) {
     var at = C.cleanPolicyPlace(text);
     if (!at) return labelWithTerms(node, text);
     clear(node);
     node.appendChild(document.createTextNode(text.slice(0, at[0])));
-    node.appendChild(el('a', { href: '#bk-policies', text: text.slice(at[0], at[1]), on: { click: function (e) { e.preventDefault(); showPolicies(); } } }));
+    node.appendChild(el('a', { href: '#bk-policy', text: text.slice(at[0], at[1]), on: { click: function (e) { e.preventDefault(); showPolicies(); } } }));
     var rest = linkWords(el('span'), text.slice(at[1]), { 'BookNStyle Terms': TERMS_URL, 'Privacy Policy': PRIVACY_URL });
     while (rest.firstChild) node.appendChild(rest.firstChild);
     return node;
@@ -2752,6 +2764,7 @@
         noteIn]);
 
       end.appendChild(noteBox);
+      if (calm) end.appendChild(pol.view);
       end.appendChild(pol.node);
       // The calm screen has nothing between the box and Book: why the box is needed stands over it.
       if (calm) end.appendChild(agreeErr);
@@ -2793,7 +2806,12 @@
         bookBtn: bookBtn, bookErr: bookErr, tick: tick, facts: f, money: m, taxCents: taxCents, coding: null,
         form: function () { return form; },
         // The policies have to be read again: why, right under their box, with the box on the screen.
-        readAgain: function (text) { agreeErr.textContent = text; agreeErr.hidden = false; keepInView(tick); },
+        // On the calm screen together with the policy itself, when the screen has room for both.
+        readAgain: function (text) {
+          agreeErr.textContent = text; agreeErr.hidden = false;
+          var all = calm && !pol.view.hidden ? tick.parentNode.getBoundingClientRect().bottom - pol.view.getBoundingClientRect().top : Infinity;
+          if (all + 20 < window.innerHeight) { tick.focus({ preventScroll: true }); reveal(pol.view); } else keepInView(tick);
+        },
         // The form has done its part: who is booking, in its place, with the button staying where it is on the screen.
         joined: function () {
           keepPlace(bookBtn, function () { ui.coding = null; form = null; clear(who); whoIsBooking(); if (newTerms && newTerms.parentNode) newTerms.parentNode.removeChild(newTerms); });
@@ -3298,7 +3316,7 @@
             var fresh = res.data && res.data.words && B.showWords ? B.showWords(res.data.words) : '';
             if (fresh !== 'rebuilt' && codeOf(res) === 'tax_changed') { taxTold(res.data.sales_tax_cents, res); return; }
             show(res);
-            if (fresh === 'changed' && B.wordsWhy === 'in_person_words') { clearSaid(); B.ui.readAgain(words(B.wordsWhy)); }
+            if (fresh === 'changed' && (B.wordsWhy === 'in_person_words' || ((B.kind === 'guest' || B.kind === 'client') && /^policy_/.test(codeOf(res))))) { clearSaid(); B.ui.readAgain(words(B.wordsWhy)); }
             if (fresh === 'rebuilt') B.ui.bookErr.hidden = true;
             return;
           }

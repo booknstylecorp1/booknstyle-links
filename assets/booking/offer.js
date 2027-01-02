@@ -270,7 +270,7 @@
 
     var agree = el('input', { id: 'bk-agree', type: 'checkbox', class: 'bk-check-input' });
     var agreeErr = el('p', { class: 'bk-err', role: 'alert', hidden: true });
-    if (calm) { box.appendChild(pol.node); box.appendChild(agreeErr); }
+    if (calm) { box.appendChild(pol.view); box.appendChild(pol.node); box.appendChild(agreeErr); }
     box.appendChild(el('label', { class: 'bk-check bk-agree' + (calm ? ' bk-agree-calm' : ''), for: 'bk-agree' }, [agree, calm ? S.calmLabel(el('span'), ack.label_text, pol.show) : S.labelWithTerms(el('span'), ack.label_text)]));
     if (!calm) box.appendChild(agreeErr);
     agree.addEventListener('change', function () { if (agree.checked) agreeErr.hidden = true; });

@@ -316,14 +316,17 @@ p.vs-stars svg { width: 24px; height: 24px; }
 .vs-words { margin: 12px 0 0; color: var(--text-2); font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .vs-star svg { transition: none; } label.vs-star:active svg { transform: none; } }
 
-/* The calm booking screen (394): one quiet "Policies" row, one box, Book */
-.bk-polfold { margin-top: 14px; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); scroll-margin-top: 16px; }
+/* The calm booking screen (394): the pro's own policy in view, one quiet "Policies" row, one box, Book */
+.bk-polview { margin-top: 0; }
+.bk-polview .bk-h3 { overflow-wrap: anywhere; }
+.bk-polview .bk-line { overflow-wrap: anywhere; }
+.bk-polfold { margin-top: 18px; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); scroll-margin-top: 16px; }
 .bk-polfold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; cursor: pointer; list-style: none; font-size: 15px; font-weight: 600; color: var(--text); }
 .bk-polfold > summary::-webkit-details-marker { display: none; }
 .bk-polfold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 5px; border-right: 1.5px solid var(--champ-l); border-bottom: 1.5px solid var(--champ-l); transform: rotate(45deg) translate(-2px, -2px); transition: transform .3s var(--ease-out); }
 .bk-polfold[open] > summary::after { transform: rotate(-135deg); }
 .bk-polfold .bk-policy { margin: 0 0 18px; }
-.bk-polfold .bk-h3 { margin-top: 4px; overflow-wrap: anywhere; }
+.bk-polfold .bk-lines > :first-child { margin-top: 0; }
 .bk-polfold a { color: var(--champ-l); text-underline-offset: 3px; }
 .bk-agree-calm { margin: 18px 0 0; }
 .bk-agree-calm a { text-decoration: underline; }
