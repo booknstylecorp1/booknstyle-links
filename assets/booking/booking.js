@@ -2821,6 +2821,14 @@
       // what this card was built from, the whole card (money, notes, card
       // field) is drawn again from the server's facts. They need a sign-in:
       // for a new client they are asked for on Book, before the booking.
+      // Drawn again with what changed said on top. Not after a tap on Book: the page stays where the client is typing.
+      // The calm screen holds the card field where it was itself (Safari let the line on top push it off the screen).
+      function redraw(notice) {
+        var still = !bookBtn.disabled && reviewBox.contains(document.activeElement);
+        var at = calm && still && B.card.node.parentNode ? B.card.node.getBoundingClientRect().top : null;
+        showReview(true, notice, still);
+        if (at !== null && B.card && B.card.node.parentNode) window.scrollBy(0, B.card.node.getBoundingClientRect().top - at);
+      }
       B.showWords = function (w) {
         if (!w || typeof w !== 'object' || typeof w.label_text !== 'string' || typeof w.button_line !== 'string') return 'none';
         B.serverWords[wordsKey(f.serviceId)] = w;
@@ -2833,13 +2841,12 @@
         // view, and its box to tick. Said only to someone who had ticked this one.
         if (calm && !(C.cleanKind(w.label_version))) {
           B.noClean = true;
-          showReview(true, tick.checked ? 'policy_changed' : undefined, !bookBtn.disabled && reviewBox.contains(document.activeElement));
+          redraw(tick.checked ? 'policy_changed' : undefined);
           return 'rebuilt';
         }
         if (typeof w.sales_tax_cents === 'number') B.taxTold[taxKey(f)] = w.sales_tax_cents;
         if (factsKey(chosenFacts()) !== B.factsKey) {
-          // Not after a tap on Book: the page stays where the client is typing.
-          showReview(true, 'amount_changed', !bookBtn.disabled && reviewBox.contains(document.activeElement));
+          redraw('amount_changed');
           return 'rebuilt';
         }
         var changed = !sameWords(w, B.ack);
